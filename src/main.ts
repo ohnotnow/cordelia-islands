@@ -172,12 +172,15 @@ function respawnPlayer(invuln: number, near?: { x: number; y: number }) {
   player.invulnTime = invuln;
 }
 
-function restart() {
+// Death restarts on the SAME island (a kinder homage than the arcade's back-
+// to-the-start); winning the whole game restarts a fresh run from island one.
+// Either way lives and score reset, and the island's state is rebuilt.
+function restart(toLevel: number) {
   lives = START_LIVES;
   gameOver = false;
   gameWin = false;
   score = 0;
-  loadLevel(0); // back to the bottom of island one, per-island state reset
+  loadLevel(toLevel);
 }
 
 function hurtPlayer() {
@@ -209,7 +212,8 @@ function update(dt: number) {
   if (kitsch) glitter.update(dt, player.x, player.y); // fabulous even on the menus
 
   if (gameOver || gameWin) {
-    if (input.jumpPressed) restart();
+    // Died -> retry this island; beat the game -> fresh run from island one.
+    if (input.jumpPressed) restart(gameWin ? 0 : level);
     return;
   }
 
