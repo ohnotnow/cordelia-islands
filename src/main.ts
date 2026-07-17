@@ -56,15 +56,16 @@ const enemySprites: EnemySprites = {
 };
 const lifeIcon = buildLifeIcon();
 const glitter = new Glitter(WIDTH, VIEW_H);
-// Three kitsch tiers, cycled by K: 0 au naturel (plain, the calm/legible view),
-// 1 Fabulous (the DEFAULT — bling + glitter), 2 Mega Fabulous (the full drag-
-// ball spectacular). Kept as a cycle so the plain view is never lost.
+// Three kitsch tiers, cycled by K: 0 au naturel (plain — the DEFAULT, clean and
+// legible), 1 Fabulous (bling + glitter), 2 Mega Fabulous (the full drag-ball
+// spectacular). Starting plain lets the player ramp the fabulousness up as they
+// like, K by K, rather than giving the kitsch away on load.
 const KITSCH_MODES = ["au naturel", "FABULOUS", "MEGA FABULOUS"];
 let kitschMode = ((): number => {
   const raw = localStorage.getItem(KITSCH_KEY);
-  if (raw === null) return 1; // never set -> Fabulous by default
+  if (raw === null) return 0; // never set -> au naturel (plain) by default
   const v = Number(raw);
-  return v === 0 || v === 2 ? v : 1; // "0" plain, "2" mega, legacy "1" -> Fabulous
+  return v === 1 || v === 2 ? v : 0; // "1" fabulous, "2" mega, legacy "0"/other -> plain
 })();
 let modeBannerTime = 0; // seconds left flashing the mode name after a toggle
 
