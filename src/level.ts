@@ -64,13 +64,19 @@ for (const [i, row] of MAP.entries()) {
 }
 if (MAP.length !== ROWS) throw new Error(`Level has ${MAP.length} rows, expected ${ROWS}`);
 
-// Enemy spawn points: feet sit on the top edge of tile row `ty`.
-export const ENEMY_SPAWNS = [
-  { tx: 16, ty: 43 }, // ground floor
-  { tx: 11, ty: 40 }, // first big platform
-  { tx: 3, ty: 28 }, // mid-island ledge
-  { tx: 13, ty: 19 }, // upper platform
-  { tx: 16, ty: 31 }, // right-side shelf
+// Enemy spawn points. Roombas/balls: feet sit on the top edge of tile row
+// `ty`. Spiders: the thread hangs from the UNDERSIDE of platform row `ty`.
+export const ENEMY_SPAWNS: Array<{ tx: number; ty: number; kind: "roomba" | "spider" | "ball" }> = [
+  { tx: 16, ty: 43, kind: "roomba" }, // ground floor
+  { tx: 11, ty: 40, kind: "roomba" }, // first big platform
+  { tx: 3, ty: 28, kind: "roomba" }, // mid-island ledge
+  { tx: 13, ty: 19, kind: "roomba" }, // upper platform
+  { tx: 16, ty: 31, kind: "roomba" }, // right-side shelf
+  { tx: 10, ty: 25, kind: "spider" }, // dangles over the mid-island traverse
+  { tx: 13, ty: 19, kind: "spider" }, // guards the approach to the upper platform
+  { tx: 3, ty: 7, kind: "spider" }, // last dread before the summit
+  { tx: 15, ty: 43, kind: "ball" }, // pings along the ground floor (starts far from spawn)
+  { tx: 10, ty: 10, kind: "ball" }, // cascades down the island from on high
 ];
 
 export function solidAt(tx: number, ty: number): boolean {

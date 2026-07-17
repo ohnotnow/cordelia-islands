@@ -13,6 +13,7 @@ const PALETTE: Record<string, string> = {
   n: "#e26088", // deep pink (nose, heart tag)
   y: "#ffd23e", // gold sparkle
   r: "#ff4b4b", // roomba LED
+  v: "#d855e8", // bouncy ball (vivid magenta — deliberately not a diamond colour)
 };
 
 // Cordelia, facing right, 24x24. Big fluffy head, plumed tail held high on
@@ -106,11 +107,81 @@ const ROOMBA_FRAMES: string[][] = [
 export const ROOMBA_W = 16;
 export const ROOMBA_H = 10;
 
+// A wee spider dangling on her silk thread, 12x10. Frame 2 wiggles the legs.
+const SPIDER_FRAMES: string[][] = [
+  [
+    ".K........K.",
+    "..K......K..",
+    "...KkkkkK...",
+    "..KkkkkkkK..",
+    ".KkkwkkwkkK.",
+    ".KkkkkkkkkK.",
+    ".KkkkkkkkkK.",
+    "..KkkkkkkK..",
+    "..K.KkkK.K..",
+    ".K........K.",
+  ],
+  [
+    "..K......K..",
+    ".K........K.",
+    "...KkkkkK...",
+    "..KkkkkkkK..",
+    ".KkkwkkwkkK.",
+    ".KkkkkkkkkK.",
+    ".KkkkkkkkkK.",
+    "..KkkkkkkK..",
+    ".K..KkkK..K.",
+    "..K......K..",
+  ],
+];
+
+export const SPIDER_W = 12;
+export const SPIDER_H = 10;
+
+// The fearsome bouncy ball, 8x8. Frame 2 rolls the highlight round.
+const BALL_FRAMES: string[][] = [
+  [
+    "..KKKK..",
+    ".KwwvvK.",
+    "KwwvvvvK",
+    "KwvvvvvK",
+    "KvvvvvnK",
+    "KvvvvnnK",
+    ".KvvnnK.",
+    "..KKKK..",
+  ],
+  [
+    "..KKKK..",
+    ".KnnvvK.",
+    "KnnvvvvK",
+    "KnvvvvvK",
+    "KvvvvwvK",
+    "KvvvwwvK",
+    ".KvvwwK.",
+    "..KKKK..",
+  ],
+];
+
+export const BALL_W = 8;
+export const BALL_H = 8;
+
 export type EnemyFrames = { right: HTMLCanvasElement[]; left: HTMLCanvasElement[] };
 
-export function buildRoombaFrames(): EnemyFrames {
-  const right = ROOMBA_FRAMES.map((rows) => buildCanvas(rows, PALETTE));
+function buildFramePair(frames: string[][]): EnemyFrames {
+  const right = frames.map((rows) => buildCanvas(rows, PALETTE));
   return { right, left: right.map(flip) };
+}
+
+export function buildRoombaFrames(): EnemyFrames {
+  return buildFramePair(ROOMBA_FRAMES);
+}
+
+export function buildSpiderFrames(): EnemyFrames {
+  return buildFramePair(SPIDER_FRAMES);
+}
+
+export function buildBallFrames(): EnemyFrames {
+  return buildFramePair(BALL_FRAMES);
 }
 
 // A tiny Cordelia face for the lives HUD, 8x8.

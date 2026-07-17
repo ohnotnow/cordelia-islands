@@ -1,9 +1,18 @@
 import { attachInput, readInput } from "./input";
-import { buildCatFrames, buildDiamond, buildLifeIcon, buildRoombaFrames, CAT_SIZE } from "./sprites";
-import { TILE, WIDTH, HEIGHT, VIEW_H, ENEMY_SPAWNS, buildLevelCanvas } from "./level";
+import {
+  buildBallFrames,
+  buildCatFrames,
+  buildDiamond,
+  buildLifeIcon,
+  buildRoombaFrames,
+  buildSpiderFrames,
+  CAT_SIZE,
+} from "./sprites";
+import { TILE, ROWS, WIDTH, HEIGHT, VIEW_H, ENEMY_SPAWNS, buildLevelCanvas, solidAtPx } from "./level";
 import { Player } from "./player";
-import { Enemy } from "./enemy";
+import { Enemy, type EnemySprites } from "./enemy";
 import { Rainbow, RAINBOW } from "./rainbow";
+import { unlockAudio, toggleMute, audioState, sfx } from "./audio";
 
 const STEP = 1 / 60;
 const MAX_RAINBOWS = 4;
@@ -13,6 +22,8 @@ const HURT_INVULN = 2; // seconds of blinking mercy after a hit
 const SPAWN = { x: 40, y: 43 * 16 }; // bottom of the island
 const SUMMIT_Y = 2 * 16 + 1; // standing at or above this counts as the top
 const CAMERA_EASE = 8; // how eagerly the camera chases her, per second
+const POINTS = { fire: 100, collapse: 300, diamond: 500 };
+const HIGH_SCORE_KEY = "cordelia-rainbow-highscore";
 const BANNER_COLOURS = ["#ff4747", "#ff9a2e", "#ffe23e", "#3ed06b", "#3b8bff", "#b06bf0"];
 
 // Hot-reload guard: kill the previous loop and listeners before starting anew.
@@ -33,7 +44,11 @@ const ctx = canvas.getContext("2d")!;
 ctx.imageSmoothingEnabled = false;
 
 const catFrames = buildCatFrames();
-const roombaFrames = buildRoombaFrames();
+const enemySprites: EnemySprites = {
+  roomba: buildRoombaFrames(),
+  spider: buildSpiderFrames(),
+  ball: buildBallFrames(),
+};
 const lifeIcon = buildLifeIcon();
 const levelCanvas = buildLevelCanvas();
 
@@ -54,18 +69,56 @@ const diamonds = DIAMOND_SPOTS.map(([tx, ty, colour]) => ({
   sprite: buildDiamond(colour),
 }));
 
+// Spiders hang from the underside of their platform row; others stand on top.
+function spawnEnemies(): Enemy[] {
+  return ENEMY_SPAWNS.map((s) => {
+    const x = s.tx * TILE + 8;
+    if (s.kind === "spider") {
+      const anchorY = (s.ty + 1) * TILE;
+      return new Enemy(x, anchorY + 27, "spider", anchorY);
+    }
+    const enemy = new Enemy(x, s.ty * TILE, s.kind);
+    if (s.kind === "ball") enemy.dir = 1; // head away from the spawn first
+    return enemy;
+  });
+}
+
 const player = new Player(SPAWN.x, SPAWN.y);
 let rainbows: Rainbow[] = [];
-let enemies: Enemy[] = ENEMY_SPAWNS.map((s) => new Enemy(s.tx * TILE + 8, s.ty * TILE));
+let enemies: Enemy[] = spawnEnemies();
 let lives = START_LIVES;
 let gameOver = false;
 let islandClear = false;
+let purrfect = false;
 let cameraY = HEIGHT - VIEW_H; // start looking at the bottom of the island
 let elapsed = 0;
+let score = 0;
+let highScore = Number(localStorage.getItem(HIGH_SCORE_KEY)) || 0;
+let wasGrounded = true;
 
-function respawnPlayer(invuln: number) {
-  player.x = SPAWN.x;
-  player.y = SPAWN.y;
+function addScore(points: number) {
+  score += points;
+  if (score > highScore) {
+    highScore = score;
+    localStorage.setItem(HIGH_SCORE_KEY, String(highScore));
+  }
+}
+
+// Arcade rules: losing a life doesn't undo the climb. Respawn on the nearest
+// safe ledge at-or-below where she fell; only a fresh game starts at the base.
+function findRespawnSpot(x: number, y: number): { x: number; y: number } {
+  const cx = Math.min(Math.max(x, 8), WIDTH - 8);
+  for (let row = Math.max(0, Math.floor(y / TILE)); row < ROWS; row++) {
+    const top = row * TILE;
+    if (solidAtPx(cx, top + 1) && !solidAtPx(cx, top - 1)) return { x: cx, y: top };
+  }
+  return SPAWN;
+}
+
+function respawnPlayer(invuln: number, near?: { x: number; y: number }) {
+  const spot = near ? findRespawnSpot(near.x, near.y) : SPAWN;
+  player.x = spot.x;
+  player.y = spot.y;
   player.vy = 0;
   player.dir = 1;
   player.grounded = false;
@@ -77,10 +130,12 @@ function restart() {
   lives = START_LIVES;
   gameOver = false;
   islandClear = false;
+  purrfect = false;
+  score = 0;
   rainbows = [];
-  enemies = ENEMY_SPAWNS.map((s) => new Enemy(s.tx * TILE + 8, s.ty * TILE));
+  enemies = spawnEnemies();
   for (const diamond of diamonds) diamond.collected = false;
-  respawnPlayer(0);
+  respawnPlayer(HURT_INVULN); // a blinking grace to get your bearings
   cameraY = HEIGHT - VIEW_H;
 }
 
@@ -88,23 +143,45 @@ function hurtPlayer() {
   lives -= 1;
   if (lives <= 0) {
     gameOver = true;
+    sfx.gameOver();
   } else {
-    respawnPlayer(HURT_INVULN);
+    sfx.hurt();
+    respawnPlayer(HURT_INVULN, { x: player.x, y: player.y });
   }
 }
 
+player.invulnTime = HURT_INVULN; // grace on first load too
+
 attachInput(abort.signal);
+// Browsers only allow audio after a user gesture; every keydown (re)unlocks.
+window.addEventListener("keydown", () => unlockAudio(), { signal: abort.signal });
 
 function update(dt: number) {
   elapsed += dt;
   const input = readInput();
+
+  if (input.mutePressed) toggleMute();
 
   if (gameOver) {
     if (input.jumpPressed) restart();
     return;
   }
 
-  player.update(dt, input, rainbows);
+  const collapsingBefore = rainbows.filter((r) => r.collapsing).length;
+
+  // Victory bounce: once the island is clear she hops for joy on her own —
+  // the player still steers left and right. jumpHeld stays true throughout
+  // so the release-cut never trims her celebratory arcs.
+  const effectiveInput = islandClear
+    ? { ...input, jumpPressed: input.jumpPressed || player.grounded, jumpHeld: true }
+    : input;
+
+  player.update(dt, effectiveInput, rainbows);
+
+  // Jump/land sounds from grounded transitions (a real jump leaves fast).
+  if (wasGrounded && !player.grounded && player.vy < -100) sfx.jump();
+  if (!wasGrounded && player.grounded) sfx.land();
+  wasGrounded = player.grounded;
 
   if (
     input.firePressed &&
@@ -115,20 +192,28 @@ function update(dt: number) {
     // another one has its near foot effectively underfoot — no seam gap.
     rainbows.push(new Rainbow(player.x + player.dir * 2, player.y, player.dir));
     player.fireCooldown = FIRE_COOLDOWN;
+    sfx.fire();
   }
 
   for (const rainbow of rainbows) rainbow.update(dt);
   rainbows = rainbows.filter((r) => !r.dead && !r.fallenPast(HEIGHT));
+  if (rainbows.filter((r) => r.collapsing).length > collapsingBefore) sfx.collapse();
 
-  for (const enemy of enemies) enemy.update(dt, rainbows);
+  for (const enemy of enemies) {
+    const kill = enemy.update(dt, rainbows);
+    if (kill) {
+      addScore(POINTS[kill]);
+      sfx.pop();
+    }
+  }
   enemies = enemies.filter((e) => !e.gone);
 
-  // Touching a live roomba hurts (unless we're blinking from the last hit).
+  // Touching any live nemesis hurts (unless we're blinking from the last hit).
   if (player.invulnTime <= 0) {
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
-      const overlapX = Math.abs(player.x - enemy.x) < 13;
-      const overlapY = player.y >= enemy.y - 9 && player.y - 14 <= enemy.y;
+      const overlapX = Math.abs(player.x - enemy.x) < 6 + enemy.halfW;
+      const overlapY = player.y >= enemy.y - enemy.height && player.y - 14 <= enemy.y;
       if (overlapX && overlapY) {
         hurtPlayer();
         break;
@@ -142,10 +227,20 @@ function update(dt: number) {
     const cy = diamond.ty * TILE + 8;
     if (Math.abs(player.x - cx) < 10 && Math.abs(player.y - 7 - cy) < 12) {
       diamond.collected = true;
+      addScore(POINTS.diamond);
+      sfx.collect();
     }
   }
 
-  if (player.grounded && player.y <= SUMMIT_Y) islandClear = true;
+  if (!purrfect && diamonds.every((d) => d.collected)) {
+    purrfect = true;
+    sfx.fanfare();
+  }
+
+  if (!islandClear && player.grounded && player.y <= SUMMIT_Y) {
+    islandClear = true;
+    sfx.fanfare();
+  }
 
   // The camera chases her with an ease, clamped to the island.
   const target = Math.min(Math.max(player.y - VIEW_H * 0.55, 0), HEIGHT - VIEW_H);
@@ -168,7 +263,7 @@ function render() {
 
   for (const rainbow of rainbows) rainbow.draw(ctx);
 
-  for (const enemy of enemies) enemy.draw(ctx, roombaFrames);
+  for (const enemy of enemies) enemy.draw(ctx, enemySprites);
 
   // Blink while invulnerable: skip the draw on alternate ticks.
   const blinking = player.invulnTime > 0 && Math.floor(elapsed * 10) % 2 === 0;
@@ -226,6 +321,19 @@ function drawHud() {
     ctx.drawImage(lifeIcon, WIDTH - 14 - i * 11, 5);
   }
 
+  // Score top-centre, arcade style; high score dimmed above it.
+  ctx.textAlign = "center";
+  ctx.font = "bold 8px monospace";
+  ctx.fillStyle = "#26242e";
+  ctx.fillText(`HI ${String(highScore).padStart(6, "0")}`, WIDTH / 2 + 1, 11);
+  ctx.fillStyle = "rgba(244, 246, 255, 0.55)";
+  ctx.fillText(`HI ${String(highScore).padStart(6, "0")}`, WIDTH / 2, 10);
+  ctx.font = "bold 11px monospace";
+  ctx.fillStyle = "#26242e";
+  ctx.fillText(String(score).padStart(6, "0"), WIDTH / 2 + 1, 23);
+  ctx.fillStyle = "#f4f6ff";
+  ctx.fillText(String(score).padStart(6, "0"), WIDTH / 2, 22);
+
 }
 
 globalThis.__cordelia.game = {
@@ -251,13 +359,22 @@ globalThis.__cordelia.debug = () => ({
     breaking: r.breakTimer !== null,
     collapsing: r.collapsing,
   })),
-  enemies: enemies.map((e) => ({ x: Math.round(e.x), y: e.y, dir: e.dir, alive: e.alive })),
+  enemies: enemies.map((e) => ({
+    x: Math.round(e.x),
+    y: Math.round(e.y),
+    dir: e.dir,
+    kind: e.kind,
+    alive: e.alive,
+  })),
   collected: diamonds.filter((d) => d.collected).length,
   lives,
   gameOver,
   islandClear,
   cameraY: Math.round(cameraY),
   invuln: +player.invulnTime.toFixed(2),
+  score,
+  highScore,
+  audio: audioState(),
 });
 
 let last = performance.now();

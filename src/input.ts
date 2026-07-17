@@ -7,11 +7,12 @@ export type InputState = {
   jumpHeld: boolean;
   jumpPressed: boolean;
   firePressed: boolean;
+  mutePressed: boolean;
 };
 
 const JUMP_KEYS = ["KeyZ", "Space", "ArrowUp"];
 const FIRE_KEYS = ["KeyX"];
-const CAPTURED = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "KeyZ", "KeyX"]);
+const CAPTURED = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "KeyZ", "KeyX", "KeyM"]);
 
 const held = new Set<string>();
 const pressed = new Set<string>();
@@ -37,6 +38,7 @@ export function readInput(): InputState {
     jumpHeld: JUMP_KEYS.some((k) => held.has(k)),
     jumpPressed: JUMP_KEYS.some((k) => pressed.has(k)),
     firePressed: FIRE_KEYS.some((k) => pressed.has(k)),
+    mutePressed: pressed.has("KeyM"),
   };
   pressed.clear();
   return state;
