@@ -1,13 +1,15 @@
-// The rising water hazard: creeps up from the bottom of each island, gentle
-// at first then accelerating the longer you dawdle, and drowns Cordelia (a
-// lost life) if her feet go under the surface. Reaching the summit freezes it
-// for that island — beat the climb before the tide beats you. World-space, so
-// it scrolls with the camera; themeable via the level's Theme.water colour.
+// The rising water hazard: a slow, constant creep up from the bottom of each
+// island (deliberately gentle — a background menace, not a chase), which
+// drowns Cordelia (a lost life) if her feet go under the surface. A calm beat
+// at the start, then a steady rise; reaching the summit freezes it for that
+// island. World-space, so it scrolls with the camera; themeable via the
+// level's Theme.water colour. Tuning knobs are the three consts below.
 
 import { WIDTH, VIEW_H } from "./level";
 
-const BASE_RISE = 7; // px/s at the moment an island loads
-const ACCEL = 1.4; // px/s^2 — the tide speeds up the longer you linger
+const START_DELAY = 4; // seconds of calm at island load before the tide stirs
+const RISE = 5; // px/s, CONSTANT — a slow, predictable creep, never a sudden sprint
+const START_BUFFER = 48; // start the tide this far BELOW the floor, for a longer grace
 
 export class Water {
   surfaceY: number; // world Y of the water top (smaller = higher up)
@@ -17,17 +19,18 @@ export class Water {
     this.surfaceY = startY;
   }
 
-  // Called on every level load: park the surface back at the island floor.
-  reset(startY: number) {
-    this.surfaceY = startY;
+  // Called on every level load: park the surface a touch below the floor.
+  reset(floorY: number) {
+    this.surfaceY = floorY + START_BUFFER;
     this.t = 0;
   }
 
-  // Rise, unless frozen (the island has been cleared at the summit).
+  // Rise at a constant creep, unless frozen (the summit has been reached).
   update(dt: number, frozen: boolean) {
     if (frozen) return;
     this.t += dt;
-    this.surfaceY -= (BASE_RISE + ACCEL * this.t) * dt;
+    if (this.t < START_DELAY) return; // a calm beat before the tide stirs
+    this.surfaceY -= RISE * dt;
   }
 
   // Are these feet under the surface?
