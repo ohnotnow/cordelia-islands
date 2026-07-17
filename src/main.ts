@@ -56,7 +56,17 @@ const enemySprites: EnemySprites = {
 };
 const lifeIcon = buildLifeIcon();
 const glitter = new Glitter(WIDTH, VIEW_H);
-let kitsch = localStorage.getItem(KITSCH_KEY) === "1"; // "drag-ball treatment", default off
+// Three kitsch tiers, cycled by K: 0 au naturel (plain, the calm/legible view),
+// 1 Fabulous (the DEFAULT — bling + glitter), 2 Mega Fabulous (the full drag-
+// ball spectacular). Kept as a cycle so the plain view is never lost.
+const KITSCH_MODES = ["au naturel", "FABULOUS", "MEGA FABULOUS"];
+let kitschMode = ((): number => {
+  const raw = localStorage.getItem(KITSCH_KEY);
+  if (raw === null) return 1; // never set -> Fabulous by default
+  const v = Number(raw);
+  return v === 0 || v === 2 ? v : 1; // "0" plain, "2" mega, legacy "1" -> Fabulous
+})();
+let modeBannerTime = 0; // seconds left flashing the mode name after a toggle
 
 type Diamond = {
   tx: number;
@@ -206,10 +216,12 @@ function update(dt: number) {
 
   if (input.mutePressed) toggleMute();
   if (input.kitschPressed) {
-    kitsch = !kitsch;
-    localStorage.setItem(KITSCH_KEY, kitsch ? "1" : "0");
+    kitschMode = (kitschMode + 1) % 3; // Fabulous -> Mega -> au naturel -> ...
+    localStorage.setItem(KITSCH_KEY, String(kitschMode));
+    modeBannerTime = 1.4;
   }
-  if (kitsch) glitter.update(dt, player.x, player.y); // fabulous even on the menus
+  if (modeBannerTime > 0) modeBannerTime -= dt;
+  if (kitschMode >= 1) glitter.update(dt, player.x, player.y, kitschMode === 2); // fabulous even on the menus
 
   if (gameOver || gameWin) {
     // Died -> retry this island; beat the game -> fresh run from island one.
@@ -335,7 +347,7 @@ function render() {
   // Blink while invulnerable: skip the draw on alternate ticks.
   const blinking = player.invulnTime > 0 && Math.floor(elapsed * 10) % 2 === 0;
   if (!blinking) {
-    const set = kitsch ? fancyCatFrames : catFrames;
+    const set = kitschMode >= 1 ? fancyCatFrames : catFrames;
     const frames = player.dir > 0 ? set.right : set.left;
     const frame = frames[player.frameName()]!;
     ctx.drawImage(frame, Math.round(player.x - CAT_SIZE / 2), Math.round(player.y - CAT_SIZE));
@@ -348,7 +360,7 @@ function render() {
   ctx.restore();
 
   // Glitter is a screen-space pass over the world but under the HUD.
-  if (kitsch) glitter.draw(ctx, elapsed, cameraY);
+  if (kitschMode >= 1) glitter.draw(ctx, elapsed, cameraY, kitschMode === 2);
 
   drawHud();
   if (islandClear && !gameWin) {
@@ -356,6 +368,7 @@ function render() {
     if (currentLevel.name) drawSubtitle(currentLevel.name, 96);
   }
   if (diamonds.length > 0 && diamonds.every((d) => d.collected)) drawBanner("PURRFECT!", 112);
+  if (modeBannerTime > 0) drawBanner(KITSCH_MODES[kitschMode]!, 132); // flash the mode name on toggle
   if (gameOver) drawGameOver();
   if (gameWin) drawWin();
 }
@@ -487,7 +500,8 @@ globalThis.__cordelia.debug = () => ({
   invuln: +player.invulnTime.toFixed(2),
   score,
   highScore,
-  kitsch,
+  kitschMode,
+  kitschName: KITSCH_MODES[kitschMode],
   audio: audioState(),
 });
 
