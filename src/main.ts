@@ -2,16 +2,19 @@ import { attachInput, readInput } from "./input";
 import {
   buildBallFrames,
   buildCatFrames,
+  buildFancyCatFrames,
   buildDiamond,
   buildLifeIcon,
   buildRoombaFrames,
   buildSpiderFrames,
   CAT_SIZE,
 } from "./sprites";
-import { TILE, ROWS, WIDTH, HEIGHT, VIEW_H, ENEMY_SPAWNS, buildLevelCanvas, solidAtPx } from "./level";
+import { TILE, WIDTH, VIEW_H, LEVELS, activateLevel, buildLevelCanvas, solidAtPx, DEFAULT_THEME, type Level, type Theme } from "./level";
 import { Player } from "./player";
 import { Enemy, type EnemySprites } from "./enemy";
 import { Rainbow, RAINBOW } from "./rainbow";
+import { Water } from "./water";
+import { Glitter } from "./glitter";
 import { unlockAudio, toggleMute, audioState, sfx } from "./audio";
 
 const STEP = 1 / 60;
@@ -19,11 +22,12 @@ const MAX_RAINBOWS = 4;
 const FIRE_COOLDOWN = 0.22;
 const START_LIVES = 3;
 const HURT_INVULN = 2; // seconds of blinking mercy after a hit
-const SPAWN = { x: 40, y: 43 * 16 }; // bottom of the island
-const SUMMIT_Y = 2 * 16 + 1; // standing at or above this counts as the top
+const SPAWN_X = 40; // horizontal spawn (every island has a full bottom floor)
+const ISLAND_CLEAR_BEAT = 1.6; // seconds the "ISLAND CLEAR!" beat holds before advancing
 const CAMERA_EASE = 8; // how eagerly the camera chases her, per second
 const POINTS = { fire: 100, collapse: 300, diamond: 500 };
 const HIGH_SCORE_KEY = "cordelia-rainbow-highscore";
+const KITSCH_KEY = "cordelia-kitsch";
 const BANNER_COLOURS = ["#ff4747", "#ff9a2e", "#ffe23e", "#3ed06b", "#3b8bff", "#b06bf0"];
 
 // Hot-reload guard: kill the previous loop and listeners before starting anew.
@@ -44,34 +48,31 @@ const ctx = canvas.getContext("2d")!;
 ctx.imageSmoothingEnabled = false;
 
 const catFrames = buildCatFrames();
+const fancyCatFrames = buildFancyCatFrames();
 const enemySprites: EnemySprites = {
   roomba: buildRoombaFrames(),
   spider: buildSpiderFrames(),
   ball: buildBallFrames(),
 };
 const lifeIcon = buildLifeIcon();
-const levelCanvas = buildLevelCanvas();
+const glitter = new Glitter(WIDTH, VIEW_H);
+let kitsch = localStorage.getItem(KITSCH_KEY) === "1"; // "drag-ball treatment", default off
 
-// Six diamonds scattered up the climb; the last waits at the summit.
-const DIAMOND_SPOTS: Array<[number, number, string]> = [
-  [11, 39, "#ffd23e"], // gold, on the first big platform
-  [4, 35, "#3ed06b"], // emerald, a hop above the left ledge
-  [10, 24, "#46c8f0"], // sky, mid-island
-  [3, 27, "#b06bf0"], // amethyst, on the mid ledge
-  [16, 12, "#ff6a6a"], // ruby, high right shelf
-  [9, 1, "#f4f6ff"], // pearl, the summit prize
-];
-const diamonds = DIAMOND_SPOTS.map(([tx, ty, colour]) => ({
-  tx,
-  ty,
-  colour,
-  collected: false,
-  sprite: buildDiamond(colour),
-}));
+type Diamond = {
+  tx: number;
+  ty: number;
+  colour: string;
+  collected: boolean;
+  sprite: HTMLCanvasElement;
+};
+
+function buildDiamonds(spots: Level["diamonds"]): Diamond[] {
+  return spots.map(([tx, ty, colour]) => ({ tx, ty, colour, collected: false, sprite: buildDiamond(colour) }));
+}
 
 // Spiders hang from the underside of their platform row; others stand on top.
-function spawnEnemies(): Enemy[] {
-  return ENEMY_SPAWNS.map((s) => {
+function spawnEnemies(spawns: Level["spawns"]): Enemy[] {
+  return spawns.map((s) => {
     const x = s.tx * TILE + 8;
     if (s.kind === "spider") {
       const anchorY = (s.ty + 1) * TILE;
@@ -83,18 +84,55 @@ function spawnEnemies(): Enemy[] {
   });
 }
 
-const player = new Player(SPAWN.x, SPAWN.y);
+const player = new Player(SPAWN_X, 0);
+const water = new Water(0);
+let level = 0; // current island index into LEVELS
+let currentLevel: Level = LEVELS[0]!;
+let currentTheme: Theme = DEFAULT_THEME;
+let levelCanvas: HTMLCanvasElement;
+let levelRows = 0; // per-island geometry, set by loadLevel
+let levelHeight = 0;
+let spawnY = 0;
+let summitY = 0;
+let diamonds: Diamond[] = [];
 let rainbows: Rainbow[] = [];
-let enemies: Enemy[] = spawnEnemies();
+let enemies: Enemy[] = [];
 let lives = START_LIVES;
 let gameOver = false;
+let gameWin = false;
 let islandClear = false;
 let purrfect = false;
-let cameraY = HEIGHT - VIEW_H; // start looking at the bottom of the island
+let clearTimer = 0; // counts down the ISLAND CLEAR beat before advancing
+let cameraY = 0;
 let elapsed = 0;
 let score = 0;
 let highScore = Number(localStorage.getItem(HIGH_SCORE_KEY)) || 0;
 let wasGrounded = true;
+
+// Build (or rebuild) everything that belongs to one island: flip the level.ts
+// pointer, re-render the level canvas, respawn enemies/diamonds, reset the
+// per-island flags, and place Cordelia on the floor with a grace blink.
+// Score and lives are game-global — deliberately left untouched here.
+function loadLevel(i: number) {
+  level = i;
+  const { level: lv, metrics } = activateLevel(i);
+  currentLevel = lv;
+  currentTheme = lv.theme ?? DEFAULT_THEME;
+  levelRows = metrics.rows;
+  levelHeight = metrics.height;
+  spawnY = metrics.spawnY;
+  summitY = metrics.summitY;
+  levelCanvas = buildLevelCanvas(lv);
+  enemies = spawnEnemies(lv.spawns);
+  diamonds = buildDiamonds(lv.diamonds);
+  rainbows = [];
+  islandClear = false;
+  purrfect = false;
+  clearTimer = 0;
+  water.reset(levelHeight); // the tide starts at the island floor and climbs
+  respawnPlayer(HURT_INVULN); // at the island floor, with a grace blink
+  cameraY = Math.max(0, levelHeight - VIEW_H); // start looking at the bottom
+}
 
 function addScore(points: number) {
   score += points;
@@ -108,15 +146,23 @@ function addScore(points: number) {
 // safe ledge at-or-below where she fell; only a fresh game starts at the base.
 function findRespawnSpot(x: number, y: number): { x: number; y: number } {
   const cx = Math.min(Math.max(x, 8), WIDTH - 8);
-  for (let row = Math.max(0, Math.floor(y / TILE)); row < ROWS; row++) {
+  const ceiling = water.surfaceY - 2; // never respawn on a ledge under water
+  // nearest exposed ledge at or below the fall point, but above the water
+  for (let row = Math.max(0, Math.floor(y / TILE)); row < levelRows; row++) {
+    const top = row * TILE;
+    if (top >= ceiling) break; // gone under the tide; look upward instead
+    if (solidAtPx(cx, top + 1) && !solidAtPx(cx, top - 1)) return { x: cx, y: top };
+  }
+  // fall point is under water: climb to the nearest dry ledge above the tide
+  for (let row = Math.floor(ceiling / TILE); row >= 0; row--) {
     const top = row * TILE;
     if (solidAtPx(cx, top + 1) && !solidAtPx(cx, top - 1)) return { x: cx, y: top };
   }
-  return SPAWN;
+  return { x: SPAWN_X, y: spawnY };
 }
 
 function respawnPlayer(invuln: number, near?: { x: number; y: number }) {
-  const spot = near ? findRespawnSpot(near.x, near.y) : SPAWN;
+  const spot = near ? findRespawnSpot(near.x, near.y) : { x: SPAWN_X, y: spawnY };
   player.x = spot.x;
   player.y = spot.y;
   player.vy = 0;
@@ -129,14 +175,9 @@ function respawnPlayer(invuln: number, near?: { x: number; y: number }) {
 function restart() {
   lives = START_LIVES;
   gameOver = false;
-  islandClear = false;
-  purrfect = false;
+  gameWin = false;
   score = 0;
-  rainbows = [];
-  enemies = spawnEnemies();
-  for (const diamond of diamonds) diamond.collected = false;
-  respawnPlayer(HURT_INVULN); // a blinking grace to get your bearings
-  cameraY = HEIGHT - VIEW_H;
+  loadLevel(0); // back to the bottom of island one, per-island state reset
 }
 
 function hurtPlayer() {
@@ -150,7 +191,7 @@ function hurtPlayer() {
   }
 }
 
-player.invulnTime = HURT_INVULN; // grace on first load too
+loadLevel(0); // first island: build canvas, spawn, place Cordelia, set camera
 
 attachInput(abort.signal);
 // Browsers only allow audio after a user gesture; every keydown (re)unlocks.
@@ -161,8 +202,13 @@ function update(dt: number) {
   const input = readInput();
 
   if (input.mutePressed) toggleMute();
+  if (input.kitschPressed) {
+    kitsch = !kitsch;
+    localStorage.setItem(KITSCH_KEY, kitsch ? "1" : "0");
+  }
+  if (kitsch) glitter.update(dt, player.x, player.y); // fabulous even on the menus
 
-  if (gameOver) {
+  if (gameOver || gameWin) {
     if (input.jumpPressed) restart();
     return;
   }
@@ -196,7 +242,7 @@ function update(dt: number) {
   }
 
   for (const rainbow of rainbows) rainbow.update(dt);
-  rainbows = rainbows.filter((r) => !r.dead && !r.fallenPast(HEIGHT));
+  rainbows = rainbows.filter((r) => !r.dead && !r.fallenPast(levelHeight));
   if (rainbows.filter((r) => r.collapsing).length > collapsingBefore) sfx.collapse();
 
   for (const enemy of enemies) {
@@ -221,6 +267,11 @@ function update(dt: number) {
     }
   }
 
+  // Rising water: freezes once the summit is reached, drowns her (a life) if
+  // her feet go under. Respawn is clamped above the tide (findRespawnSpot).
+  water.update(dt, islandClear);
+  if (player.invulnTime <= 0 && water.submerged(player.y)) hurtPlayer();
+
   for (const diamond of diamonds) {
     if (diamond.collected) continue;
     const cx = diamond.tx * TILE + 8;
@@ -232,18 +283,30 @@ function update(dt: number) {
     }
   }
 
-  if (!purrfect && diamonds.every((d) => d.collected)) {
+  if (!purrfect && diamonds.length > 0 && diamonds.every((d) => d.collected)) {
     purrfect = true;
     sfx.fanfare();
   }
 
-  if (!islandClear && player.grounded && player.y <= SUMMIT_Y) {
+  if (!islandClear && player.grounded && player.y <= summitY) {
     islandClear = true;
+    clearTimer = ISLAND_CLEAR_BEAT;
     sfx.fanfare();
   }
 
+  // After the ISLAND CLEAR beat, advance to the next island — or, if that was
+  // the last one, latch the game-win state. Score carries over; loadLevel
+  // resets the rest of the per-island state.
+  if (islandClear) {
+    clearTimer -= dt;
+    if (clearTimer <= 0) {
+      if (level + 1 < LEVELS.length) loadLevel(level + 1);
+      else gameWin = true;
+    }
+  }
+
   // The camera chases her with an ease, clamped to the island.
-  const target = Math.min(Math.max(player.y - VIEW_H * 0.55, 0), HEIGHT - VIEW_H);
+  const target = Math.min(Math.max(player.y - VIEW_H * 0.55, 0), Math.max(0, levelHeight - VIEW_H));
   cameraY += (target - cameraY) * Math.min(1, dt * CAMERA_EASE);
 }
 
@@ -268,17 +331,38 @@ function render() {
   // Blink while invulnerable: skip the draw on alternate ticks.
   const blinking = player.invulnTime > 0 && Math.floor(elapsed * 10) % 2 === 0;
   if (!blinking) {
-    const frames = player.dir > 0 ? catFrames.right : catFrames.left;
+    const set = kitsch ? fancyCatFrames : catFrames;
+    const frames = player.dir > 0 ? set.right : set.left;
     const frame = frames[player.frameName()]!;
     ctx.drawImage(frame, Math.round(player.x - CAT_SIZE / 2), Math.round(player.y - CAT_SIZE));
   }
 
+  // Water goes on last (still in world space) so it washes over anything it
+  // has swallowed, including Cordelia when she is under the surface.
+  water.draw(ctx, currentTheme.water, cameraY, elapsed);
+
   ctx.restore();
 
+  // Glitter is a screen-space pass over the world but under the HUD.
+  if (kitsch) glitter.draw(ctx, elapsed, cameraY);
+
   drawHud();
-  if (islandClear) drawBanner("ISLAND CLEAR!", 78);
-  if (diamonds.every((d) => d.collected)) drawBanner("PURRFECT!", 112);
+  if (islandClear && !gameWin) {
+    drawBanner("ISLAND CLEAR!", 78);
+    if (currentLevel.name) drawSubtitle(currentLevel.name, 96);
+  }
+  if (diamonds.length > 0 && diamonds.every((d) => d.collected)) drawBanner("PURRFECT!", 112);
   if (gameOver) drawGameOver();
+  if (gameWin) drawWin();
+}
+
+function drawSubtitle(text: string, y: number) {
+  ctx.textAlign = "center";
+  ctx.font = "bold 9px monospace";
+  ctx.fillStyle = "#26242e";
+  ctx.fillText(text, WIDTH / 2 + 1, y + 1);
+  ctx.fillStyle = "#f4f6ff";
+  ctx.fillText(text, WIDTH / 2, y);
 }
 
 function drawBanner(word: string, baseY: number) {
@@ -308,6 +392,19 @@ function drawGameOver() {
   ctx.fillText("PRESS Z TO TRY AGAIN", WIDTH / 2 + 1, 126);
   ctx.fillStyle = "#f4f6ff";
   ctx.fillText("PRESS Z TO TRY AGAIN", WIDTH / 2, 125);
+}
+
+// All islands cleared: the celebratory end screen. Z starts a fresh run.
+function drawWin() {
+  ctx.fillStyle = "rgba(10, 10, 26, 0.6)";
+  ctx.fillRect(0, 0, WIDTH, VIEW_H);
+  drawBanner("YOU DID IT!", 100);
+  ctx.textAlign = "center";
+  ctx.font = "bold 10px monospace";
+  ctx.fillStyle = "#26242e";
+  ctx.fillText("PRESS Z TO PLAY AGAIN", WIDTH / 2 + 1, 130);
+  ctx.fillStyle = "#f4f6ff";
+  ctx.fillText("PRESS Z TO PLAY AGAIN", WIDTH / 2, 129);
 }
 
 function drawHud() {
@@ -344,6 +441,9 @@ globalThis.__cordelia.game = {
   get enemies() {
     return enemies;
   },
+  get levelCanvas() {
+    return levelCanvas;
+  },
 };
 globalThis.__cordelia.debug = () => ({
   x: Math.round(player.x),
@@ -367,13 +467,23 @@ globalThis.__cordelia.debug = () => ({
     alive: e.alive,
   })),
   collected: diamonds.filter((d) => d.collected).length,
+  diamondCount: diamonds.length,
   lives,
   gameOver,
+  gameWin,
   islandClear,
+  clearTimer: +clearTimer.toFixed(2),
+  level,
+  levelName: currentLevel.name,
+  levelRows,
+  spawnY,
+  summitY,
+  waterY: Math.round(water.surfaceY),
   cameraY: Math.round(cameraY),
   invuln: +player.invulnTime.toFixed(2),
   score,
   highScore,
+  kitsch,
   audio: audioState(),
 });
 

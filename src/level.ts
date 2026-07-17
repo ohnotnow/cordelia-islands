@@ -1,17 +1,50 @@
-// One hand-made island. "#" is a solid brick tile; grass is added to any
-// brick with open sky above it.
+// Islands as data. "#" is a solid brick tile; grass is added to any brick
+// with open sky above it. A level is a map (ASCII rows, COLS wide) plus its
+// enemy spawns, diamond spots, an optional theme, and a name. The active
+// level is held behind a module pointer so solidAt/solidAtPx (imported all
+// over) keep their tiny call signatures — loadLevel flips the pointer.
+
+import { buildProp, type PropName } from "./sprites";
+import type { EnemyKind } from "./enemy";
 
 export const TILE = 16;
 export const COLS = 20;
-export const ROWS = 45;
 export const WIDTH = COLS * TILE;
-export const HEIGHT = ROWS * TILE;
 export const VIEW_H = 240; // the visible window onto the island
 
-// One tall island, three screens high. Rest platforms sit 3 rows (48px)
-// apart — beyond jump reach, so rainbows are the way up. Row 1 is the
-// summit; rows 43-44 are the unbroken floor (no pits).
-export const MAP = [
+// Palette/tile treatment for an island. Filled in and consumed by the
+// per-island theming issue; here it is a forward placeholder on `Level`.
+export type Theme = {
+  sky: string;
+  brick: string;
+  mortar: string;
+  brickLight: string;
+  brickDark: string;
+  grass: string;
+  grassDark: string;
+  grassLight: string;
+  cloud: string;
+  water: string; // rgba, used by the rising-water hazard
+};
+
+export type Spawn = { tx: number; ty: number; kind: EnemyKind };
+export type DiamondSpot = [tx: number, ty: number, colour: string];
+export type Decoration = { grid: PropName; tx: number; ty: number };
+
+export type Level = {
+  name?: string;
+  map: string[];
+  spawns: Spawn[];
+  diamonds: DiamondSpot[];
+  theme?: Theme;
+  decorations?: Decoration[];
+};
+
+// Island one, three screens high. Rest platforms sit 3 rows (48px) apart —
+// beyond jump reach, so rainbows are the way up. Row 2 is the summit; rows
+// 43-44 are the unbroken floor (no pits). SACROSANCT: this must reproduce
+// today's game exactly (it is the regression guard for the level-set work).
+const HOME_MAP = [
   "....................",
   "....................",
   "......########......",
@@ -59,14 +92,9 @@ export const MAP = [
   "####################",
 ];
 
-for (const [i, row] of MAP.entries()) {
-  if (row.length !== COLS) throw new Error(`Level row ${i} is ${row.length} tiles, expected ${COLS}`);
-}
-if (MAP.length !== ROWS) throw new Error(`Level has ${MAP.length} rows, expected ${ROWS}`);
-
-// Enemy spawn points. Roombas/balls: feet sit on the top edge of tile row
-// `ty`. Spiders: the thread hangs from the UNDERSIDE of platform row `ty`.
-export const ENEMY_SPAWNS: Array<{ tx: number; ty: number; kind: "roomba" | "spider" | "ball" }> = [
+// Roombas/balls: feet sit on the top edge of tile row `ty`. Spiders: the
+// thread hangs from the UNDERSIDE of platform row `ty`.
+const HOME_SPAWNS: Spawn[] = [
   { tx: 16, ty: 43, kind: "roomba" }, // ground floor
   { tx: 11, ty: 40, kind: "roomba" }, // first big platform
   { tx: 3, ty: 28, kind: "roomba" }, // mid-island ledge
@@ -79,33 +107,482 @@ export const ENEMY_SPAWNS: Array<{ tx: number; ty: number; kind: "roomba" | "spi
   { tx: 10, ty: 10, kind: "ball" }, // cascades down the island from on high
 ];
 
+// Six diamonds scattered up the climb; the last waits at the summit.
+const HOME_DIAMONDS: DiamondSpot[] = [
+  [11, 39, "#ffd23e"], // gold, on the first big platform
+  [4, 35, "#3ed06b"], // emerald, a hop above the left ledge
+  [10, 24, "#46c8f0"], // sky, mid-island
+  [3, 27, "#b06bf0"], // amethyst, on the mid ledge
+  [16, 12, "#ff6a6a"], // ruby, high right shelf
+  [9, 1, "#f4f6ff"], // pearl, the summit prize
+];
+
+// ---------------------------------------------------------------------------
+// The other four islands. Maps/spawns/diamonds were generated + validated from
+// a compact platform spec (every rest platform 3 rows apart so the climb is
+// rainbow-gated; unbroken 2-row floor; spawns on solid tiles; diamonds in open
+// cells above platforms). Difficulty rises down the list; each has its own
+// theme and a mix of the same three nemeses (reskinned by palette, no new
+// species). Two are named themes: Ben Cordelia (Scottish) and Sakura Shores
+// (Japanese).
+// ---------------------------------------------------------------------------
+
+const BEN_MAP = [
+  "....................",
+  ".......######.......",
+  "....................",
+  "....................",
+  "..####..............",
+  "....................",
+  "....................",
+  ".............#####..",
+  "....................",
+  "....................",
+  ".....#####..........",
+  "....................",
+  "....................",
+  "..............#####.",
+  "....................",
+  "....................",
+  ".#####..............",
+  "....................",
+  "....................",
+  "..........#####.....",
+  "....................",
+  "....................",
+  "...#####............",
+  "....................",
+  "....................",
+  ".............#####..",
+  "....................",
+  "....................",
+  "......#####.........",
+  "....................",
+  "....................",
+  ".#####..............",
+  "....................",
+  "....................",
+  "...........#####....",
+  "....................",
+  "....................",
+  "....#####...........",
+  "....................",
+  "....................",
+  "####################",
+  "####################",
+];
+
+const SAKURA_MAP = [
+  "....................",
+  "......######........",
+  "....................",
+  "....................",
+  ".............#####..",
+  "....................",
+  "....................",
+  "..#####.............",
+  "....................",
+  "....................",
+  "..........#####.....",
+  "....................",
+  "....................",
+  "...#####............",
+  "....................",
+  "....................",
+  ".............######.",
+  "....................",
+  "....................",
+  "......#####.........",
+  "....................",
+  "....................",
+  ".#####..............",
+  "....................",
+  "....................",
+  "...........#####....",
+  "....................",
+  "....................",
+  "....#####...........",
+  "....................",
+  "....................",
+  ".............#####..",
+  "....................",
+  "....................",
+  "..#####.............",
+  "....................",
+  "....................",
+  ".........#####......",
+  "....................",
+  "....................",
+  "..............#####.",
+  "....................",
+  "....................",
+  "####################",
+  "####################",
+];
+
+const STARLIT_MAP = [
+  "....................",
+  ".......######.......",
+  "....................",
+  "....................",
+  ".#####..............",
+  "....................",
+  "....................",
+  "............#####...",
+  "....................",
+  "....................",
+  "....#####...........",
+  "....................",
+  "....................",
+  "..............#####.",
+  "....................",
+  "....................",
+  "..#####.............",
+  "....................",
+  "....................",
+  ".........#####......",
+  "....................",
+  "....................",
+  ".#####..............",
+  "....................",
+  "....................",
+  ".............#####..",
+  "....................",
+  "....................",
+  ".....#####..........",
+  "....................",
+  "....................",
+  "..............#####.",
+  "....................",
+  "....................",
+  "..#####.............",
+  "....................",
+  "....................",
+  "..........#####.....",
+  "....................",
+  "....................",
+  "...#####............",
+  "....................",
+  "....................",
+  "............#####...",
+  "....................",
+  "....................",
+  "####################",
+  "####################",
+];
+
+const SUGAR_MAP = [
+  "....................",
+  "........#####.......",
+  "....................",
+  "....................",
+  ".####...............",
+  "....................",
+  "....................",
+  "...............####.",
+  "....................",
+  "....................",
+  "......####..........",
+  "....................",
+  "....................",
+  ".............####...",
+  "....................",
+  "....................",
+  "..####..............",
+  "....................",
+  "....................",
+  "..........####......",
+  "....................",
+  "....................",
+  "...............####.",
+  "....................",
+  "....................",
+  "...####.............",
+  "....................",
+  "....................",
+  "...........####.....",
+  "....................",
+  "....................",
+  ".####...............",
+  "....................",
+  "....................",
+  "..............####..",
+  "....................",
+  "....................",
+  "......####..........",
+  "....................",
+  "....................",
+  "...............####.",
+  "....................",
+  "....................",
+  "..####..............",
+  "....................",
+  "....................",
+  "..........####......",
+  "....................",
+  "....................",
+  "####################",
+  "####################",
+];
+
+const SCOTTISH_THEME: Theme = {
+  sky: "#b8c4d4", // pale highland haar
+  brick: "#6b6f78",
+  mortar: "#4a4e56",
+  brickLight: "#9096a0",
+  brickDark: "#3a3d44",
+  grass: "#8a5fb0", // heather
+  grassDark: "#5f3f80",
+  grassLight: "#b98fd8",
+  cloud: "#e8edf4",
+  water: "rgba(70, 95, 130, 0.55)", // cold loch
+};
+
+const SAKURA_THEME: Theme = {
+  sky: "#2e2a5c", // dusk indigo
+  brick: "#c0392b", // torii red
+  mortar: "#7a241b",
+  brickLight: "#e05b4a",
+  brickDark: "#5a1a13",
+  grass: "#f2a0c0", // cherry blossom
+  grassDark: "#d16b96",
+  grassLight: "#ffd0e4",
+  cloud: "#f4e4ec",
+  water: "rgba(90, 60, 130, 0.55)",
+};
+
+const NIGHT_THEME: Theme = {
+  sky: "#141633", // deep night
+  brick: "#525da0", // moonlit stone (kept light for contrast on the dark sky)
+  mortar: "#2a2f5c",
+  brickLight: "#7f8ad0",
+  brickDark: "#242850",
+  grass: "#c0ccf0", // moonlight
+  grassDark: "#8f9cd0",
+  grassLight: "#e8eeff",
+  cloud: "#dfe6ff",
+  water: "rgba(40, 60, 120, 0.6)",
+};
+
+const CANDY_THEME: Theme = {
+  sky: "#ffd9e8", // bubblegum
+  brick: "#d24b88", // raspberry
+  mortar: "#9e2e63",
+  brickLight: "#f07aac",
+  brickDark: "#7a1f48",
+  grass: "#5fe0c0", // mint
+  grassDark: "#2fae90",
+  grassLight: "#a8f0dd",
+  cloud: "#fff4fa",
+  water: "rgba(230, 120, 180, 0.5)",
+};
+
+export const LEVELS: Level[] = [
+  { name: "Home Island", map: HOME_MAP, spawns: HOME_SPAWNS, diamonds: HOME_DIAMONDS },
+  {
+    name: "Ben Cordelia",
+    map: BEN_MAP,
+    theme: SCOTTISH_THEME,
+    spawns: [
+      { tx: 3, ty: 4, kind: "roomba" },
+      { tx: 7, ty: 10, kind: "roomba" },
+      { tx: 5, ty: 22, kind: "roomba" },
+      { tx: 15, ty: 7, kind: "spider" },
+      { tx: 12, ty: 19, kind: "spider" },
+      { tx: 3, ty: 31, kind: "spider" },
+      { tx: 15, ty: 40, kind: "ball" },
+    ],
+    diamonds: [
+      [3, 3, "#b98fd8"],
+      [7, 9, "#3ed06b"],
+      [3, 15, "#ffd23e"],
+      [15, 24, "#46c8f0"],
+      [13, 33, "#ff6a6a"],
+      [9, 0, "#f4f6ff"],
+    ],
+    decorations: [
+      { grid: "thistle", tx: 16, ty: 14 },
+      { grid: "pine", tx: 1, ty: 25 },
+      { grid: "thistle", tx: 8, ty: 32 },
+    ],
+  },
+  {
+    name: "Sakura Shores",
+    map: SAKURA_MAP,
+    theme: SAKURA_THEME,
+    spawns: [
+      { tx: 4, ty: 7, kind: "roomba" },
+      { tx: 8, ty: 19, kind: "roomba" },
+      { tx: 4, ty: 34, kind: "roomba" },
+      { tx: 5, ty: 13, kind: "spider" },
+      { tx: 6, ty: 28, kind: "spider" },
+      { tx: 15, ty: 4, kind: "ball" },
+      { tx: 11, ty: 37, kind: "ball" },
+      { tx: 10, ty: 43, kind: "ball" },
+    ],
+    diamonds: [
+      [15, 3, "#ffd0e4"],
+      [5, 12, "#ffd23e"],
+      [3, 21, "#46c8f0"],
+      [6, 27, "#3ed06b"],
+      [11, 36, "#ff6a6a"],
+      [8, 0, "#f4f6ff"],
+    ],
+    decorations: [
+      { grid: "torii", tx: 5, ty: 38 },
+      { grid: "lantern", tx: 15, ty: 22 },
+      { grid: "lantern", tx: 2, ty: 31 },
+    ],
+  },
+  {
+    name: "Starlit Summit",
+    map: STARLIT_MAP,
+    theme: NIGHT_THEME,
+    spawns: [
+      { tx: 3, ty: 4, kind: "roomba" },
+      { tx: 4, ty: 16, kind: "roomba" },
+      { tx: 7, ty: 28, kind: "roomba" },
+      { tx: 5, ty: 40, kind: "roomba" },
+      { tx: 6, ty: 10, kind: "spider" },
+      { tx: 15, ty: 25, kind: "spider" },
+      { tx: 12, ty: 37, kind: "spider" },
+      { tx: 11, ty: 19, kind: "ball" },
+      { tx: 16, ty: 31, kind: "ball" },
+      { tx: 4, ty: 46, kind: "ball" },
+      { tx: 15, ty: 46, kind: "roomba" },
+    ],
+    diamonds: [
+      [3, 3, "#c0ccf0"],
+      [16, 12, "#ffd23e"],
+      [3, 21, "#46c8f0"],
+      [16, 30, "#b06bf0"],
+      [5, 39, "#ff6a6a"],
+      [9, 0, "#f4f6ff"],
+    ],
+    decorations: [
+      { grid: "lantern", tx: 15, ty: 20 },
+      { grid: "pine", tx: 2, ty: 33 },
+      { grid: "pine", tx: 16, ty: 43 },
+    ],
+  },
+  {
+    name: "Sugar Rush",
+    map: SUGAR_MAP,
+    theme: CANDY_THEME,
+    spawns: [
+      { tx: 2, ty: 4, kind: "roomba" },
+      { tx: 3, ty: 16, kind: "roomba" },
+      { tx: 12, ty: 28, kind: "roomba" },
+      { tx: 3, ty: 43, kind: "roomba" },
+      { tx: 7, ty: 10, kind: "spider" },
+      { tx: 16, ty: 22, kind: "spider" },
+      { tx: 15, ty: 34, kind: "spider" },
+      { tx: 16, ty: 40, kind: "spider" },
+      { tx: 14, ty: 13, kind: "ball" },
+      { tx: 4, ty: 25, kind: "ball" },
+      { tx: 7, ty: 37, kind: "ball" },
+      { tx: 4, ty: 49, kind: "ball" },
+      { tx: 15, ty: 49, kind: "ball" },
+    ],
+    diamonds: [
+      [2, 3, "#a8f0dd"],
+      [14, 12, "#ffd23e"],
+      [16, 21, "#46c8f0"],
+      [2, 30, "#b06bf0"],
+      [16, 39, "#ff6a6a"],
+      [11, 45, "#3ed06b"],
+      [10, 0, "#f4f6ff"],
+    ],
+    decorations: [
+      { grid: "lollipop", tx: 2, ty: 20 },
+      { grid: "lollipop", tx: 16, ty: 31 },
+      { grid: "lollipop", tx: 9, ty: 46 },
+    ],
+  },
+];
+
+// Fail fast on a mistyped map, per level (row widths must all be COLS).
+function assertLevel(level: Level) {
+  for (const [i, row] of level.map.entries()) {
+    if (row.length !== COLS) {
+      throw new Error(`Level "${level.name ?? "?"}" row ${i} is ${row.length} tiles, expected ${COLS}`);
+    }
+  }
+}
+for (const level of LEVELS) assertLevel(level);
+
+// Per-level geometry derived from the map: total height, the floor the player
+// spawns on (top of the contiguous full-width base), and the summit line
+// (top of the highest platform + 1). For island 0 these come out at exactly
+// today's constants: spawnY = 43*16 = 688, summitY = 2*16+1 = 33.
+export type LevelMetrics = { rows: number; height: number; spawnY: number; summitY: number };
+
+function metricsFor(map: string[]): LevelMetrics {
+  const rows = map.length;
+  const full = "#".repeat(COLS);
+
+  let summitRow = 0;
+  for (let ty = 0; ty < rows; ty++) {
+    if (map[ty]!.includes("#")) {
+      summitRow = ty;
+      break;
+    }
+  }
+
+  let floorRow = rows - 1;
+  for (let ty = rows - 1; ty >= 0; ty--) {
+    if (map[ty] === full) floorRow = ty;
+    else break;
+  }
+
+  return { rows, height: rows * TILE, summitY: summitRow * TILE + 1, spawnY: floorRow * TILE };
+}
+
+// The active level. loadLevel (in main.ts) flips this via activateLevel so
+// every solidAt/solidAtPx caller sees the current island without threading
+// the map through their signatures.
+let current: Level = LEVELS[0]!;
+let currentMetrics: LevelMetrics = metricsFor(current.map);
+
+export function activateLevel(index: number): { level: Level; metrics: LevelMetrics } {
+  current = LEVELS[index]!;
+  currentMetrics = metricsFor(current.map);
+  return { level: current, metrics: currentMetrics };
+}
+
 export function solidAt(tx: number, ty: number): boolean {
   if (tx < 0 || tx >= COLS) return true; // side walls
   if (ty < 0) return false; // open sky above the screen
-  if (ty >= ROWS) return true; // safety floor
-  return MAP[ty]![tx] === "#";
+  if (ty >= currentMetrics.rows) return true; // safety floor
+  return current.map[ty]![tx] === "#";
 }
 
 export function solidAtPx(x: number, y: number): boolean {
   return solidAt(Math.floor(x / TILE), Math.floor(y / TILE));
 }
 
-const SKY = "#2c59e6";
-const BRICK = "#e78a28";
-const MORTAR = "#b96314";
-const BRICK_LIGHT = "#f7a94d";
-const BRICK_DARK = "#a04f10";
-const GRASS = "#2fae4c";
-const GRASS_DARK = "#1d8038";
-const GRASS_LIGHT = "#57d878";
-const CLOUD = "#f4f7ff";
+// Island one's exact colours. Any level without its own `theme` renders with
+// these, so DEFAULT_THEME MUST stay pixel-identical to the original consts —
+// it is the regression guard for the sacrosanct first island.
+export const DEFAULT_THEME: Theme = {
+  sky: "#2c59e6",
+  brick: "#e78a28",
+  mortar: "#b96314",
+  brickLight: "#f7a94d",
+  brickDark: "#a04f10",
+  grass: "#2fae4c",
+  grassDark: "#1d8038",
+  grassLight: "#57d878",
+  cloud: "#f4f7ff",
+  water: "rgba(40, 110, 230, 0.55)", // consumed by the rising-water hazard
+};
 
-function drawBrickTile(ctx: CanvasRenderingContext2D, px: number, py: number, grassTop: boolean) {
-  ctx.fillStyle = BRICK;
+function drawBrickTile(ctx: CanvasRenderingContext2D, px: number, py: number, grassTop: boolean, t: Theme) {
+  ctx.fillStyle = t.brick;
   ctx.fillRect(px, py, TILE, TILE);
 
   // mortar: three brick courses with staggered joints
-  ctx.fillStyle = MORTAR;
+  ctx.fillStyle = t.mortar;
   for (const ly of [4, 9, 14]) ctx.fillRect(px, py + ly, TILE, 1);
   for (const [lx, ly, h] of [
     [7, 0, 4],
@@ -119,40 +596,46 @@ function drawBrickTile(ctx: CanvasRenderingContext2D, px: number, py: number, gr
   }
 
   // bevel
-  ctx.fillStyle = BRICK_DARK;
+  ctx.fillStyle = t.brickDark;
   ctx.fillRect(px + TILE - 1, py, 1, TILE);
   ctx.fillRect(px, py + TILE - 1, TILE, 1);
   if (!grassTop) {
-    ctx.fillStyle = BRICK_LIGHT;
+    ctx.fillStyle = t.brickLight;
     ctx.fillRect(px, py, TILE, 1);
   }
 
   if (grassTop) {
-    ctx.fillStyle = GRASS;
+    ctx.fillStyle = t.grass;
     ctx.fillRect(px, py, TILE, 4);
-    ctx.fillStyle = GRASS_DARK;
+    ctx.fillStyle = t.grassDark;
     for (let lx = 2; lx < TILE; lx += 5) ctx.fillRect(px + lx, py + 3, 2, 1);
-    ctx.fillStyle = GRASS_LIGHT;
+    ctx.fillStyle = t.grassLight;
     for (let lx = 1; lx < TILE; lx += 4) ctx.fillRect(px + lx, py, 1, 1);
   }
 }
 
-function drawCloud(ctx: CanvasRenderingContext2D, x: number, y: number) {
-  ctx.fillStyle = CLOUD;
+function drawCloud(ctx: CanvasRenderingContext2D, x: number, y: number, t: Theme) {
+  ctx.fillStyle = t.cloud;
   ctx.fillRect(x + 6, y, 16, 4);
   ctx.fillRect(x + 2, y + 4, 26, 5);
   ctx.fillRect(x, y + 9, 30, 4);
 }
 
-// The level never changes, so it is rendered once onto its own canvas.
-export function buildLevelCanvas(): HTMLCanvasElement {
+// A level never changes once built, so it is rendered once onto its own
+// canvas. Takes the level explicitly (does not read the active pointer) and
+// its theme (DEFAULT_THEME if the level defines none). Decorations are static
+// background scenery painted behind the tiles.
+export function buildLevelCanvas(level: Level): HTMLCanvasElement {
+  const theme = level.theme ?? DEFAULT_THEME;
+  const rows = level.map.length;
+  const height = rows * TILE;
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
-  canvas.height = HEIGHT;
+  canvas.height = height;
   const ctx = canvas.getContext("2d")!;
 
-  ctx.fillStyle = SKY;
-  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  ctx.fillStyle = theme.sky;
+  ctx.fillRect(0, 0, WIDTH, height);
 
   const clouds: Array<[number, number]> = [
     [28, 36],
@@ -165,12 +648,20 @@ export function buildLevelCanvas(): HTMLCanvasElement {
     [232, 600],
     [120, 660],
   ];
-  for (const [cx, cy] of clouds) drawCloud(ctx, cx, cy);
+  for (const [cx, cy] of clouds) drawCloud(ctx, cx, cy, theme);
 
-  for (let ty = 0; ty < ROWS; ty++) {
+  // Themed background props (thistle, torii, ...) sit behind the tiles.
+  if (level.decorations) {
+    for (const deco of level.decorations) {
+      ctx.drawImage(buildProp(deco.grid), deco.tx * TILE, deco.ty * TILE);
+    }
+  }
+
+  for (let ty = 0; ty < rows; ty++) {
     for (let tx = 0; tx < COLS; tx++) {
-      if (MAP[ty]![tx] !== "#") continue;
-      drawBrickTile(ctx, tx * TILE, ty * TILE, !solidAt(tx, ty - 1));
+      if (level.map[ty]![tx] !== "#") continue;
+      const solidAbove = ty > 0 && level.map[ty - 1]![tx] === "#";
+      drawBrickTile(ctx, tx * TILE, ty * TILE, !solidAbove, theme);
     }
   }
   return canvas;

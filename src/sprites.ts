@@ -14,6 +14,7 @@ const PALETTE: Record<string, string> = {
   y: "#ffd23e", // gold sparkle
   r: "#ff4b4b", // roomba LED
   v: "#d855e8", // bouncy ball (vivid magenta — deliberately not a diamond colour)
+  b: "#5ad0ff", // cyan gem (kitsch-mode bedazzling)
 };
 
 // Cordelia, facing right, 24x24. Big fluffy head, plumed tail held high on
@@ -165,6 +166,111 @@ const BALL_FRAMES: string[][] = [
 export const BALL_W = 8;
 export const BALL_H = 8;
 
+// Background decoration props — static scenery painted into the level canvas
+// behind the tiles, so a themed island reads as Scottish/Japanese/etc. rather
+// than just recoloured bricks. Their own palette (nature + gate colours the
+// cat palette lacks). Add to PROPS; the per-level `decorations` list places
+// them. Background only: no collision, no new map characters.
+const PROP_PALETTE: Record<string, string> = {
+  p: "#9b4fd0", // thistle purple
+  P: "#c98fe8", // light purple
+  s: "#2f9c3f", // stem / pine green
+  l: "#5fd06a", // light leaf green
+  d: "#1d6e2a", // dark green shadow
+  t: "#7a4a1e", // trunk brown
+  r: "#d64535", // torii / lantern red
+  R: "#9e2b20", // torii / lantern red (shadow)
+  w: "#fff4fa", // paper / candy cream
+  y: "#ffcf5a", // warm lantern glow
+  k: "#3a2a2a", // lantern string
+  c: "#ff8fc0", // candy pink
+  C: "#e0559a", // candy deep pink
+};
+
+const PROPS = {
+  // A Scottish thistle: spiky purple head on a leafy green stem. 8x12.
+  thistle: [
+    "..p..p..",
+    ".pPppPp.",
+    "pPPppPPp",
+    ".pPPPPp.",
+    ".pPPPPp.",
+    "..pPPp..",
+    "...ss...",
+    "..lss...",
+    "...ssl..",
+    "...ss...",
+    "..lss...",
+    "...ss...",
+  ],
+  // A wee pine, layered boughs on a short trunk. 12x11.
+  pine: [
+    ".....ss.....",
+    "....ssdd....",
+    "...ssssdd...",
+    "..ssssssdd..",
+    "....ssdd....",
+    "...ssssdd...",
+    "..ssssssdd..",
+    ".ssssssssdd.",
+    ".....tt.....",
+    ".....tt.....",
+    ".....tt.....",
+  ],
+  // A torii gate: two red beams over two pillars. 14x12.
+  torii: [
+    "rrrrrrrrrrrrrr",
+    ".RRRRRRRRRRRR.",
+    "..rr......rr..",
+    "..rr......rr..",
+    ".rrrrrrrrrrrr.",
+    ".rrrrrrrrrrrr.",
+    "..rr......rr..",
+    "..rr......rr..",
+    "..rr......rr..",
+    "..rr......rr..",
+    "..rr......rr..",
+    "..RR......RR..",
+  ],
+  // A hanging paper lantern, warm glow within a red frame. 10x12.
+  lantern: [
+    "....kk....",
+    "...rrrr...",
+    "..rwwwwr..",
+    ".rwyyyywr.",
+    ".rwyyyywr.",
+    ".rwyyyywr.",
+    "..rwwwwr..",
+    "...rrrr...",
+    "....yy....",
+    "....yy....",
+    "....y.....",
+    "....y.....",
+  ],
+  // A candy lollipop, pink swirl on a cream stick. 9x13.
+  lollipop: [
+    "...ccc...",
+    "..cCwCc..",
+    ".cwCcCwc.",
+    ".cCcwcCc.",
+    ".cwCcCwc.",
+    "..cCwCc..",
+    "...ccc...",
+    "....w....",
+    "....w....",
+    "....w....",
+    "....w....",
+    "....w....",
+    "....w....",
+  ],
+} as const;
+
+export type PropName = keyof typeof PROPS;
+
+export function buildProp(name: PropName): HTMLCanvasElement {
+  return buildCanvas([...PROPS[name]], PROP_PALETTE);
+}
+
 export type EnemyFrames = { right: HTMLCanvasElement[]; left: HTMLCanvasElement[] };
 
 function buildFramePair(frames: string[][]): EnemyFrames {
@@ -253,16 +359,37 @@ function flip(source: HTMLCanvasElement): HTMLCanvasElement {
   return canvas;
 }
 
-export function buildCatFrames(): CatFrames {
+// Kitsch mode: the same Cordelia, bedazzled. Her ears and collar (any run of
+// two-or-more pink pixels) become a repeating jewel pattern — pink, cyan,
+// gold, deep-pink. The replace is length-preserving, so the grid stays exactly
+// 24 wide and every draw call is unchanged; only the frame set differs.
+const JEWELS = "pbyn";
+const CAT_UPPER_FANCY = CAT_UPPER.map((row) =>
+  row.replace(/p{2,}/g, (run) => run.split("").map((_, i) => JEWELS[i % JEWELS.length]).join("")),
+);
+
+function buildCatSet(upper: string[]): CatFrames {
   const right: Record<string, HTMLCanvasElement> = {};
   const left: Record<string, HTMLCanvasElement> = {};
   for (const [name, legs] of Object.entries(CAT_LEGS)) {
-    right[name] = buildCanvas([...CAT_UPPER, ...legs], PALETTE);
+    right[name] = buildCanvas([...upper, ...legs], PALETTE);
     left[name] = flip(right[name]!);
   }
   return { right, left };
 }
 
+export function buildCatFrames(): CatFrames {
+  return buildCatSet(CAT_UPPER);
+}
+
+export function buildFancyCatFrames(): CatFrames {
+  return buildCatSet(CAT_UPPER_FANCY);
+}
+
 export function buildDiamond(colour: string): HTMLCanvasElement {
   return buildCanvas(DIAMOND, { ...PALETTE, C: colour, W: "#ffffff" });
 }
+
+// Fail fast on a mistyped prop grid (uneven rows / unknown palette char), the
+// same way the other sprites are asserted — a typo throws at load, not later.
+for (const name of Object.keys(PROPS) as PropName[]) buildProp(name);
