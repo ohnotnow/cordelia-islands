@@ -238,17 +238,6 @@ function hurtPlayer() {
 
 loadLevel(0); // first island: build canvas, spawn, place Cordelia, set camera
 
-// DEV CHEAT — temporary, remove when testing's done: jump straight to an
-// island with ?level=N (0-4), or into the dream with ?level=secret.
-{
-  const cheat = new URLSearchParams(location.search).get("level");
-  if (cheat === "secret") loadSecretLevel();
-  else if (cheat !== null) {
-    const i = Number(cheat);
-    if (Number.isInteger(i) && i >= 0 && i < LEVELS.length) loadLevel(i);
-  }
-}
-
 attachInput(abort.signal);
 // Browsers only allow audio after a user gesture; every keydown (re)unlocks.
 window.addEventListener("keydown", () => unlockAudio(), { signal: abort.signal });
