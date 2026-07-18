@@ -514,6 +514,66 @@ function assertLevel(level: Level) {
 }
 for (const level of LEVELS) assertLevel(level);
 
+// The secret sixth island — Cordelia's tuna-dream, reached only by a perfect
+// run (every diamond on every island, no game-over). Held OUTSIDE `LEVELS` so
+// the ordinary 0→4 progression can never index into it; the warp in main.ts
+// loads it explicitly via activateSecret(). Placeholder layout and theme for
+// now — the real Bonnie Cordelia design (pub props, Hover Bovver setpiece)
+// lands in a follow-up.
+const SECRET_MAP = [
+  "....................",
+  "....................",
+  "....................",
+  "......########......",
+  "....................",
+  "....................",
+  "..#####.............",
+  "....................",
+  "....................",
+  ".............#####..",
+  "....................",
+  "....................",
+  "....#####...........",
+  "....................",
+  "....................",
+  "...........######...",
+  "....................",
+  "....................",
+  "####################",
+  "####################",
+];
+
+// Deep-not-pure black dream palette: muted plum brick, a magenta accent in
+// the grass line, so the base image still reads once the trip warps it.
+const DREAM_THEME: Theme = {
+  sky: "#0d0b14",
+  brick: "#5a3d78",
+  mortar: "#3a2551",
+  brickLight: "#7c5aa4",
+  brickDark: "#2c1b3e",
+  grass: "#c44bd1",
+  grassDark: "#8a2f96",
+  grassLight: "#ef7cf5",
+  cloud: "#4a4066",
+  water: "rgba(120, 40, 160, 0.55)",
+};
+
+export const SECRET_LEVEL: Level = {
+  name: "The Bonnie Cordelia",
+  map: SECRET_MAP,
+  theme: DREAM_THEME,
+  spawns: [
+    { tx: 6, ty: 12, kind: "roomba" },
+    { tx: 14, ty: 18, kind: "ball" },
+  ],
+  diamonds: [
+    [13, 14, "#ef7cf5"],
+    [15, 8, "#5ad0ff"],
+    [4, 5, "#ffe23e"],
+  ],
+};
+assertLevel(SECRET_LEVEL);
+
 // Per-level geometry derived from the map: total height, the floor the player
 // spawns on (top of the contiguous full-width base), and the summit line
 // (top of the highest platform + 1). For island 0 these come out at exactly
@@ -549,6 +609,13 @@ let currentMetrics: LevelMetrics = metricsFor(current.map);
 
 export function activateLevel(index: number): { level: Level; metrics: LevelMetrics } {
   current = LEVELS[index]!;
+  currentMetrics = metricsFor(current.map);
+  return { level: current, metrics: currentMetrics };
+}
+
+// Same pointer-flip, aimed at the secret island (which lives outside LEVELS).
+export function activateSecret(): { level: Level; metrics: LevelMetrics } {
+  current = SECRET_LEVEL;
   currentMetrics = metricsFor(current.map);
   return { level: current, metrics: currentMetrics };
 }

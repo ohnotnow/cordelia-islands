@@ -9,7 +9,7 @@ import {
   buildSpiderFrames,
   CAT_SIZE,
 } from "./sprites";
-import { TILE, WIDTH, VIEW_H, LEVELS, activateLevel, buildLevelCanvas, solidAtPx, DEFAULT_THEME, type Level, type Theme } from "./level";
+import { TILE, WIDTH, VIEW_H, LEVELS, activateLevel, activateSecret, buildLevelCanvas, solidAtPx, DEFAULT_THEME, type Level, type LevelMetrics, type Theme } from "./level";
 import { Player } from "./player";
 import { Enemy, type EnemySprites } from "./enemy";
 import { Rainbow, RAINBOW } from "./rainbow";
@@ -113,6 +113,11 @@ let gameOver = false;
 let gameWin = false;
 let islandClear = false;
 let purrfect = false;
+// The secret: PURRFECT every island in one run, with no game-over, and the
+// fifth summit warps to a hidden sixth island instead of the game-win.
+let perfectRun = true; // still on course for the secret this run
+let onSecret = false; // playing the secret island right now
+let secretWin = false; // cleared it — the bragging-rights ending
 let clearTimer = 0; // counts down the ISLAND CLEAR beat before advancing
 let cameraY = 0;
 let elapsed = 0;
@@ -125,8 +130,23 @@ let wasGrounded = true;
 // per-island flags, and place Cordelia on the floor with a grace blink.
 // Score and lives are game-global — deliberately left untouched here.
 function loadLevel(i: number) {
+  // Island one only ever loads on a fresh run (new game, or restart after a
+  // win/game-over there), so this is where the secret goes back on the table.
+  if (i === 0) perfectRun = true;
   level = i;
-  const { level: lv, metrics } = activateLevel(i);
+  onSecret = false;
+  applyIsland(activateLevel(i));
+}
+
+// The warp. Same rebuild as loadLevel, pointed at the secret island. `level`
+// is deliberately left at the fifth island, so a game-over in the dream wakes
+// her back up on Ally Bally Brae rather than somewhere impossible.
+function loadSecretLevel() {
+  onSecret = true;
+  applyIsland(activateSecret());
+}
+
+function applyIsland({ level: lv, metrics }: { level: Level; metrics: LevelMetrics }) {
   currentLevel = lv;
   currentTheme = lv.theme ?? DEFAULT_THEME;
   levelRows = metrics.rows;
@@ -184,12 +204,13 @@ function respawnPlayer(invuln: number, near?: { x: number; y: number }) {
 }
 
 // Death restarts on the SAME island (a kinder homage than the arcade's back-
-// to-the-start); winning the whole game restarts a fresh run from island one.
-// Either way lives and score reset, and the island's state is rebuilt.
+// to-the-start); winning the whole game — normally or via the secret — starts
+// a fresh run from island one. Either way lives and score reset.
 function restart(toLevel: number) {
   lives = START_LIVES;
   gameOver = false;
   gameWin = false;
+  secretWin = false;
   score = 0;
   loadLevel(toLevel);
 }
@@ -198,6 +219,7 @@ function hurtPlayer() {
   lives -= 1;
   if (lives <= 0) {
     gameOver = true;
+    perfectRun = false; // a lost game forfeits the secret for this run
     sfx.gameOver();
   } else {
     sfx.hurt();
@@ -224,9 +246,9 @@ function update(dt: number) {
   if (modeBannerTime > 0) modeBannerTime -= dt;
   if (kitschMode >= 1) glitter.update(dt, player.x, player.y, kitschMode === 2); // fabulous even on the menus
 
-  if (gameOver || gameWin) {
-    // Died -> retry this island; beat the game -> fresh run from island one.
-    if (input.jumpPressed) restart(gameWin ? 0 : level);
+  if (gameOver || gameWin || secretWin) {
+    // Died -> retry this island; won (either ending) -> fresh run from island one.
+    if (input.jumpPressed) restart(gameWin || secretWin ? 0 : level);
     return;
   }
 
@@ -306,18 +328,26 @@ function update(dt: number) {
   }
 
   if (!islandClear && player.grounded && player.y <= summitY) {
-    islandClear = true;
-    clearTimer = ISLAND_CLEAR_BEAT;
-    sfx.fanfare();
+    if (onSecret) {
+      secretWin = true; // the dream's summit is the ending, not another island
+      sfx.fanfare();
+    } else {
+      islandClear = true;
+      clearTimer = ISLAND_CLEAR_BEAT;
+      sfx.fanfare();
+    }
   }
 
   // After the ISLAND CLEAR beat, advance to the next island — or, if that was
-  // the last one, latch the game-win state. Score carries over; loadLevel
-  // resets the rest of the per-island state.
+  // the last one, latch the game-win state (or, on a perfect run, warp to the
+  // secret island instead). Score carries over; loadLevel resets the rest of
+  // the per-island state.
   if (islandClear) {
     clearTimer -= dt;
     if (clearTimer <= 0) {
+      if (!purrfect) perfectRun = false; // leaving a diamond behind forfeits the secret
       if (level + 1 < LEVELS.length) loadLevel(level + 1);
+      else if (perfectRun) loadSecretLevel();
       else gameWin = true;
     }
   }
@@ -372,6 +402,7 @@ function render() {
   if (modeBannerTime > 0) drawBanner(KITSCH_MODES[kitschMode]!, 132); // flash the mode name on toggle
   if (gameOver) drawGameOver();
   if (gameWin) drawWin();
+  if (secretWin) drawSecretWin();
 }
 
 function drawSubtitle(text: string, y: number) {
@@ -410,6 +441,20 @@ function drawGameOver() {
   ctx.fillText("PRESS Z TO TRY AGAIN", WIDTH / 2 + 1, 126);
   ctx.fillStyle = "#f4f6ff";
   ctx.fillText("PRESS Z TO TRY AGAIN", WIDTH / 2, 125);
+}
+
+// The secret ending: she climbed the dream. Distinct from (and grander in
+// spirit than) the normal win; Z starts a fresh run from island one.
+function drawSecretWin() {
+  ctx.fillStyle = "rgba(10, 10, 26, 0.6)";
+  ctx.fillRect(0, 0, WIDTH, VIEW_H);
+  drawBanner("YE DID IT, HEN!", 100);
+  ctx.textAlign = "center";
+  ctx.font = "bold 10px monospace";
+  ctx.fillStyle = "#26242e";
+  ctx.fillText("PRESS Z TO PLAY AGAIN", WIDTH / 2 + 1, 130);
+  ctx.fillStyle = "#f4f6ff";
+  ctx.fillText("PRESS Z TO PLAY AGAIN", WIDTH / 2, 129);
 }
 
 // All islands cleared: the celebratory end screen. Z starts a fresh run.
@@ -459,6 +504,9 @@ globalThis.__cordelia.game = {
   get enemies() {
     return enemies;
   },
+  get diamonds() {
+    return diamonds;
+  },
   get levelCanvas() {
     return levelCanvas;
   },
@@ -490,6 +538,9 @@ globalThis.__cordelia.debug = () => ({
   gameOver,
   gameWin,
   islandClear,
+  perfectRun,
+  onSecret,
+  secretWin,
   clearTimer: +clearTimer.toFixed(2),
   level,
   levelName: currentLevel.name,
