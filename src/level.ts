@@ -271,7 +271,7 @@ const STARLIT_MAP = [
   "####################",
 ];
 
-const SUGAR_MAP = [
+const ALLY_BALLY_MAP = [
   "....................",
   "........#####.......",
   "....................",
@@ -364,7 +364,10 @@ const NIGHT_THEME: Theme = {
   water: "rgba(40, 60, 120, 0.6)",
 };
 
-const CANDY_THEME: Theme = {
+// Coulter's Candy — "ally bally bee, sittin' on yer mammy's knee, greetin' for
+// a wee bawbee, tae buy some Coulter's Candy". A Scots sweetie-shop palette; not
+// American "candy" but the aniseed sweetie of the Borders bairns' lullaby.
+const SWEETIE_THEME: Theme = {
   sky: "#ffd9e8", // bubblegum
   brick: "#d24b88", // raspberry
   mortar: "#9e2e63",
@@ -466,9 +469,9 @@ export const LEVELS: Level[] = [
     ],
   },
   {
-    name: "Sugar Rush",
-    map: SUGAR_MAP,
-    theme: CANDY_THEME,
+    name: "Ally Bally Brae",
+    map: ALLY_BALLY_MAP,
+    theme: SWEETIE_THEME,
     spawns: [
       { tx: 2, ty: 4, kind: "roomba" },
       { tx: 3, ty: 16, kind: "roomba" },

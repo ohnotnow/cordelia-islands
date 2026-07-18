@@ -180,11 +180,11 @@ const PROP_PALETTE: Record<string, string> = {
   t: "#7a4a1e", // trunk brown
   r: "#d64535", // torii / lantern red
   R: "#9e2b20", // torii / lantern red (shadow)
-  w: "#fff4fa", // paper / candy cream
+  w: "#fff4fa", // paper / sweetie cream
   y: "#ffcf5a", // warm lantern glow
   k: "#3a2a2a", // lantern string
-  c: "#ff8fc0", // candy pink
-  C: "#e0559a", // candy deep pink
+  c: "#ff8fc0", // sweetie pink
+  C: "#e0559a", // sweetie deep pink
 };
 
 const PROPS = {
@@ -247,7 +247,7 @@ const PROPS = {
     "....y.....",
     "....y.....",
   ],
-  // A candy lollipop, pink swirl on a cream stick. 9x13.
+  // A sweetie-shop lollipop, pink swirl on a cream stick. 9x13.
   lollipop: [
     "...ccc...",
     "..cCwCc..",
