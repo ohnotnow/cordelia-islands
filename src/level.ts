@@ -517,11 +517,11 @@ for (const level of LEVELS) assertLevel(level);
 // The secret sixth island — Cordelia's tuna-dream, reached only by a perfect
 // run (every diamond on every island, no game-over). Held OUTSIDE `LEVELS` so
 // the ordinary 0→4 progression can never index into it; the warp in main.ts
-// loads it explicitly via activateSecret(). Placeholder layout and theme for
-// now — the real Bonnie Cordelia design (pub props, Hover Bovver setpiece)
-// lands in a follow-up.
+// loads it explicitly via activateSecret(). A dream version of a beloved
+// Glasgow howff: pub sign, pint and dram by the door, bunting up the climb,
+// and a swarm of feral dream-hoovers (the Hover Bovver nod). Every platform
+// gap is exactly 3 rows — rainbow-gated the whole way up.
 const SECRET_MAP = [
-  "....................",
   "....................",
   "....................",
   "......########......",
@@ -530,13 +530,34 @@ const SECRET_MAP = [
   "..#####.............",
   "....................",
   "....................",
-  ".............#####..",
+  "..............######",
   "....................",
   "....................",
-  "....#####...........",
+  "....######..........",
   "....................",
   "....................",
-  "...........######...",
+  "............######..",
+  "....................",
+  "....................",
+  "..######............",
+  "....................",
+  "....................",
+  ".............######.",
+  "....................",
+  "....................",
+  "...#####............",
+  "....................",
+  "....................",
+  "..........########..",
+  "....................",
+  "....................",
+  ".#####..............",
+  "....................",
+  "....................",
+  "..............#####.",
+  "....................",
+  "....................",
+  "....########........",
   "....................",
   "....................",
   "####################",
@@ -562,14 +583,34 @@ export const SECRET_LEVEL: Level = {
   name: "The Bonnie Cordelia",
   map: SECRET_MAP,
   theme: DREAM_THEME,
+  // The Hover Bovver swarm: six feral dream-hoovers (roomba reskins — same
+  // machine, wilder dream), one spider on her thread, one ball by the door.
   spawns: [
-    { tx: 6, ty: 12, kind: "roomba" },
-    { tx: 14, ty: 18, kind: "ball" },
+    { tx: 5, ty: 11, kind: "roomba" },
+    { tx: 14, ty: 14, kind: "roomba" },
+    { tx: 4, ty: 17, kind: "roomba" },
+    { tx: 12, ty: 26, kind: "roomba" },
+    { tx: 10, ty: 38, kind: "roomba" },
+    { tx: 16, ty: 38, kind: "roomba" },
+    { tx: 16, ty: 8, kind: "spider" },
+    { tx: 5, ty: 38, kind: "ball" },
   ],
   diamonds: [
-    [13, 14, "#ef7cf5"],
-    [15, 8, "#5ad0ff"],
-    [4, 5, "#ffe23e"],
+    [8, 1, "#ef7cf5"],
+    [17, 7, "#5ad0ff"],
+    [6, 10, "#ffe23e"],
+    [4, 16, "#ff6a6a"],
+    [16, 19, "#3ed06b"],
+    [13, 25, "#f4f6ff"],
+    [3, 28, "#ff9a2e"],
+  ],
+  // The pub corner at the foot of the climb, bunting strung on the way up.
+  decorations: [
+    { grid: "pubsign", tx: 3, ty: 36 },
+    { grid: "pint", tx: 7, ty: 37 },
+    { grid: "dram", tx: 9, ty: 37 },
+    { grid: "bunting", tx: 11, ty: 27 },
+    { grid: "bunting", tx: 7, ty: 3 },
   ],
 };
 assertLevel(SECRET_LEVEL);

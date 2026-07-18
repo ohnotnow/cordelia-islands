@@ -108,6 +108,37 @@ const ROOMBA_FRAMES: string[][] = [
 export const ROOMBA_W = 16;
 export const ROOMBA_H = 10;
 
+// The dream's Hover Bovver: the same dread hoover gone feral in Cordelia's
+// tuna-dream — magenta shell, gold go-faster stripe, both LEDs blazing. A
+// straight roomba RESKIN (same 16x10 grid, same behaviour); Minter's rogue
+// mower, in homage. Frame 2 blinks the LEDs and rolls the wheels.
+const DREAM_HOOVER_FRAMES: string[][] = [
+  [
+    ".....KKKKKK.....",
+    "...KKvvvvvvKK...",
+    "..KvvyyyyyyvvK..",
+    ".KrvvvvvvvvvvrK.",
+    ".KvvvvvvvvvvvvK.",
+    "KkkkkkkkkkkkkkkK",
+    "KkkkkkkkkkkkkkkK",
+    ".KkkKKkkkkKKkkK.",
+    "...KyK....KyK...",
+    "...KKK....KKK...",
+  ],
+  [
+    ".....KKKKKK.....",
+    "...KKvvvvvvKK...",
+    "..KvvyyyyyyvvK..",
+    ".KvvvvvvvvvvvvK.",
+    ".KrvvvvvvvvvvrK.",
+    "KkkkkkkkkkkkkkkK",
+    "KkkkkkkkkkkkkkkK",
+    ".KkkKKkkkkKKkkK.",
+    "...KkK....KkK...",
+    "...KKK....KKK...",
+  ],
+];
+
 // A wee spider dangling on her silk thread, 12x10. Frame 2 wiggles the legs.
 const SPIDER_FRAMES: string[][] = [
   [
@@ -185,6 +216,9 @@ const PROP_PALETTE: Record<string, string> = {
   k: "#3a2a2a", // lantern string
   c: "#ff8fc0", // sweetie pink
   C: "#e0559a", // sweetie deep pink
+  a: "#e8a33c", // ale amber
+  o: "#d99c2b", // whisky gold
+  S: "#ccd3dd", // silver (the cat on the pub sign)
 };
 
 const PROPS = {
@@ -247,6 +281,49 @@ const PROPS = {
     "....y.....",
     "....y.....",
   ],
+  // The Bonnie Cordelia's hanging pub sign: a gold-edged board on chains,
+  // with a wee silver cat silhouette (tail up, of course). 12x11.
+  pubsign: [
+    "..k......k..",
+    "..k......k..",
+    ".yyyyyyyyyy.",
+    ".ytttttttty.",
+    ".ytStStttty.",
+    ".ytSSSttSty.",
+    ".ytSSStSSty.",
+    ".ytSSSSSSty.",
+    ".ytSSSSSSty.",
+    ".ytttttttty.",
+    ".yyyyyyyyyy.",
+  ],
+  // A pint of heavy: creamy head on amber ale. 8x10.
+  pint: [
+    ".kkkkkk.",
+    ".kwwwwk.",
+    ".kwwwwk.",
+    ".kaaaak.",
+    ".kaaaak.",
+    ".kaaaak.",
+    ".kaaaak.",
+    ".kaaaak.",
+    ".kaaaak.",
+    ".kkkkkk.",
+  ],
+  // A wee dram in a rocks glass. 8x5.
+  dram: [
+    ".kkkkkk.",
+    ".k....k.",
+    ".kooook.",
+    ".kooook.",
+    ".kkkkkk.",
+  ],
+  // Dream bunting: pennants on a string, in sweetie colours. 30x4.
+  bunting: [
+    "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+    ".ccc..yyy..PPP..ccc..yyy..PPP.",
+    ".ccc..yyy..PPP..ccc..yyy..PPP.",
+    "..c....y....P....c....y....P..",
+  ],
   // A sweetie-shop lollipop, pink swirl on a cream stick. 9x13.
   lollipop: [
     "...ccc...",
@@ -280,6 +357,10 @@ function buildFramePair(frames: string[][]): EnemyFrames {
 
 export function buildRoombaFrames(): EnemyFrames {
   return buildFramePair(ROOMBA_FRAMES);
+}
+
+export function buildDreamHooverFrames(): EnemyFrames {
+  return buildFramePair(DREAM_HOOVER_FRAMES);
 }
 
 export function buildSpiderFrames(): EnemyFrames {

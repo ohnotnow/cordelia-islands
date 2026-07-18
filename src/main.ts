@@ -7,6 +7,7 @@ import {
   buildLifeIcon,
   buildRoombaFrames,
   buildSpiderFrames,
+  buildDreamHooverFrames,
   CAT_SIZE,
 } from "./sprites";
 import { TILE, WIDTH, VIEW_H, LEVELS, activateLevel, activateSecret, buildLevelCanvas, solidAtPx, DEFAULT_THEME, type Level, type LevelMetrics, type Theme } from "./level";
@@ -15,6 +16,7 @@ import { Enemy, type EnemySprites } from "./enemy";
 import { Rainbow, RAINBOW } from "./rainbow";
 import { Water } from "./water";
 import { Glitter } from "./glitter";
+import { Trippy } from "./trippy";
 import { unlockAudio, toggleMute, audioState, sfx } from "./audio";
 
 const STEP = 1 / 60;
@@ -55,7 +57,11 @@ const enemySprites: EnemySprites = {
   ball: buildBallFrames(),
 };
 const lifeIcon = buildLifeIcon();
+// In the dream the hoovers go feral (Hover Bovver!) — same machine, wilder
+// paint job. Spiders and balls keep their looks; dreams distort selectively.
+const dreamSprites: EnemySprites = { ...enemySprites, roomba: buildDreamHooverFrames() };
 const glitter = new Glitter(WIDTH, VIEW_H);
+const trippy = new Trippy(WIDTH, VIEW_H); // the secret island's dream pipeline
 // Three kitsch tiers, cycled by K: 0 au naturel (plain — the DEFAULT, clean and
 // legible), 1 Fabulous (bling + glitter), 2 Mega Fabulous (the full drag-ball
 // spectacular). Starting plain lets the player ramp the fabulousness up as they
@@ -68,6 +74,7 @@ let kitschMode = ((): number => {
   return v === 1 || v === 2 ? v : 0; // "1" fabulous, "2" mega, legacy "0"/other -> plain
 })();
 let modeBannerTime = 0; // seconds left flashing the mode name after a toggle
+let dreamBannerTime = 0; // seconds left announcing the secret island's name
 
 type Diamond = {
   tx: number;
@@ -143,6 +150,8 @@ function loadLevel(i: number) {
 // her back up on Ally Bally Brae rather than somewhere impossible.
 function loadSecretLevel() {
   onSecret = true;
+  trippy.reset(); // a fresh dream forgets the last one's afterimages
+  dreamBannerTime = 3.5; // announce where the tuna took her
   applyIsland(activateSecret());
 }
 
@@ -244,6 +253,7 @@ function update(dt: number) {
     modeBannerTime = 1.4;
   }
   if (modeBannerTime > 0) modeBannerTime -= dt;
+  if (dreamBannerTime > 0) dreamBannerTime -= dt;
   if (kitschMode >= 1) glitter.update(dt, player.x, player.y, kitschMode === 2); // fabulous even on the menus
 
   if (gameOver || gameWin || secretWin) {
@@ -360,20 +370,23 @@ function update(dt: number) {
 function render() {
   // World layers draw in world space, shifted by the camera; the canvas
   // clips to the 240px viewport. HUD and banners stay in screen space.
+  // On the secret island the world is drawn into the trip's buffer instead
+  // and composited below; the five real islands render exactly as ever.
+  const wctx = onSecret ? trippy.frame() : ctx;
   const cam = Math.round(cameraY);
-  ctx.save();
-  ctx.translate(0, -cam);
-  ctx.drawImage(levelCanvas, 0, 0);
+  wctx.save();
+  wctx.translate(0, -cam);
+  wctx.drawImage(levelCanvas, 0, 0);
 
   for (const [i, diamond] of diamonds.entries()) {
     if (diamond.collected) continue;
     const bob = Math.round(Math.sin(elapsed * 3 + i * 2) * 2);
-    ctx.drawImage(diamond.sprite, diamond.tx * TILE + 4, diamond.ty * TILE + 4 + bob);
+    wctx.drawImage(diamond.sprite, diamond.tx * TILE + 4, diamond.ty * TILE + 4 + bob);
   }
 
-  for (const rainbow of rainbows) rainbow.draw(ctx);
+  for (const rainbow of rainbows) rainbow.draw(wctx);
 
-  for (const enemy of enemies) enemy.draw(ctx, enemySprites);
+  for (const enemy of enemies) enemy.draw(wctx, onSecret ? dreamSprites : enemySprites);
 
   // Blink while invulnerable: skip the draw on alternate ticks.
   const blinking = player.invulnTime > 0 && Math.floor(elapsed * 10) % 2 === 0;
@@ -381,14 +394,20 @@ function render() {
     const set = kitschMode >= 1 ? fancyCatFrames : catFrames;
     const frames = player.dir > 0 ? set.right : set.left;
     const frame = frames[player.frameName()]!;
-    ctx.drawImage(frame, Math.round(player.x - CAT_SIZE / 2), Math.round(player.y - CAT_SIZE));
+    wctx.drawImage(frame, Math.round(player.x - CAT_SIZE / 2), Math.round(player.y - CAT_SIZE));
   }
 
   // Water goes on last (still in world space) so it washes over anything it
   // has swallowed, including Cordelia when she is under the surface.
-  water.draw(ctx, currentTheme.water, cameraY, elapsed);
+  water.draw(wctx, currentTheme.water, cameraY, elapsed);
 
-  ctx.restore();
+  wctx.restore();
+
+  if (onSecret) {
+    // Woozier the higher she climbs: 0 at the island floor, 1 at the summit.
+    const climb = Math.min(1, Math.max(0, (spawnY - player.y) / Math.max(1, spawnY - summitY)));
+    trippy.draw(ctx, elapsed, climb);
+  }
 
   // Glitter is a screen-space pass over the world but under the HUD.
   if (kitschMode >= 1) glitter.draw(ctx, elapsed, cameraY, kitschMode === 2);
@@ -399,6 +418,9 @@ function render() {
     if (currentLevel.name) drawSubtitle(currentLevel.name, 96);
   }
   if (diamonds.length > 0 && diamonds.every((d) => d.collected)) drawBanner("PURRFECT!", 112);
+  if (onSecret && dreamBannerTime > 0 && !secretWin) {
+    drawBanner("THE BONNIE CORDELIA", 78); // the reveal: where the tuna took her
+  }
   if (modeBannerTime > 0) drawBanner(KITSCH_MODES[kitschMode]!, 132); // flash the mode name on toggle
   if (gameOver) drawGameOver();
   if (gameWin) drawWin();
@@ -443,18 +465,35 @@ function drawGameOver() {
   ctx.fillText("PRESS Z TO TRY AGAIN", WIDTH / 2, 125);
 }
 
-// The secret ending: she climbed the dream. Distinct from (and grander in
-// spirit than) the normal win; Z starts a fresh run from island one.
+// The secret ending: she climbed the dream. Clearly grander than the normal
+// win — a firmament of twinkles, two banners of glory, and the proper Glasgow
+// benediction. Z starts a fresh run from island one.
 function drawSecretWin() {
-  ctx.fillStyle = "rgba(10, 10, 26, 0.6)";
+  ctx.fillStyle = "rgba(18, 8, 30, 0.65)"; // dream-purple hush, not plain dark
   ctx.fillRect(0, 0, WIDTH, VIEW_H);
-  drawBanner("YE DID IT, HEN!", 100);
+  // A slow firmament of twinkles behind the words (deterministic scatter,
+  // sine-phased so they breathe rather than strobe).
+  for (let i = 0; i < 28; i++) {
+    const tx = (i * 89 + 23) % WIDTH;
+    const ty = 20 + ((i * 53) % (VIEW_H - 40));
+    const a = (Math.sin(elapsed * 2.2 + i * 1.7) + 1) / 2;
+    if (a < 0.2) continue;
+    ctx.globalAlpha = a * 0.8;
+    ctx.fillStyle = BANNER_COLOURS[i % BANNER_COLOURS.length]!;
+    ctx.fillRect(tx, ty, 2, 2);
+    ctx.fillRect(tx - 1, ty, 1, 1);
+    ctx.fillRect(tx + 2, ty, 1, 1);
+  }
+  ctx.globalAlpha = 1;
+  drawBanner("YE DID IT, HEN!", 88);
+  drawBanner("PURE DEAD BRILLIANT", 116);
+  drawSubtitle("Cordelia dreamt the whole thing", 140);
   ctx.textAlign = "center";
   ctx.font = "bold 10px monospace";
   ctx.fillStyle = "#26242e";
-  ctx.fillText("PRESS Z TO PLAY AGAIN", WIDTH / 2 + 1, 130);
+  ctx.fillText("PRESS Z TO PLAY AGAIN", WIDTH / 2 + 1, 162);
   ctx.fillStyle = "#f4f6ff";
-  ctx.fillText("PRESS Z TO PLAY AGAIN", WIDTH / 2, 129);
+  ctx.fillText("PRESS Z TO PLAY AGAIN", WIDTH / 2, 161);
 }
 
 // All islands cleared: the celebratory end screen. Z starts a fresh run.
